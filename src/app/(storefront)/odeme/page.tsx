@@ -1,3 +1,4 @@
+import type { PublicPaymentSettings } from '@/db/schema';
 import { getStoreSettings } from '@/lib/settings/store';
 import { halkodeOnizlemeOrtami } from '@/lib/halkode/preview';
 import { CheckoutForm } from './CheckoutForm';
@@ -17,9 +18,22 @@ export default async function CheckoutPage() {
   // linki, farkında olmadan gerçek bir satış hattına dönüşürdü. Canlı deneme
   // kendi ayrı sayfasında kalır.
   const preview = (await halkodeOnizlemeOrtami()) === 'test';
-  const payment = preview
-    ? { ...settings.payment, card_gateway: 'halkode' as const, halkode_enabled: true, halkode_test_mode: 1 }
-    : settings.payment;
+
+  // ⚠️ İSTEMCİYE YALNIZ BEYAZ LİSTE GİDER — nesneyi olduğu gibi geçme.
+  // CheckoutForm bir istemci bileşeni; buraya verilen her alan sayfanın RSC
+  // yüküne serileşir ve giriş yapmamış herkes tarafından okunabilir hâle gelir.
+  // 17 Eyl 2026'da tam bu yoldan PayTR mağaza anahtarı/salt'ı ve (kısa süre)
+  // Halköde canlı kimlikleri açıkta kaldı — ölçülerek bulundu. Alanlar tek tek
+  // yazılıyor ki yeni bir sır alanı eklendiğinde SESSİZCE sızmasın.
+  const p = settings.payment;
+  const payment: PublicPaymentSettings = {
+    card_gateway: preview ? 'halkode' : p.card_gateway,
+    iyzico_enabled: p.iyzico_enabled,
+    paytr_enabled: p.paytr_enabled,
+    halkode_enabled: preview ? true : p.halkode_enabled,
+    havale_enabled: p.havale_enabled,
+    cod_enabled: p.cod_enabled,
+  };
 
   return (
     <div className="emp">

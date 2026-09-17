@@ -39,6 +39,32 @@ export interface PaymentSettings {
 }
 
 /**
+ * `PaymentSettings` içinden İSTEMCİYE GİTMESİ GÜVENLİ olan alanlar.
+ *
+ * ⚠️ NEDEN VAR — ÖLÇÜLMÜŞ SIZINTI (17 Eyl 2026): `/odeme` sunucu bileşeni
+ * `settings.payment` nesnesinin TAMAMINI istemci bileşenine prop olarak
+ * veriyordu. React bir sunucu bileşeninden istemci bileşenine geçen propları
+ * sayfanın HTML'ine (RSC flight yükü) SERİLEŞTİRİR — yani nesnedeki her alan,
+ * giriş yapmamış her ziyaretçinin "kaynağı görüntüle" ile okuyabildiği düz
+ * metne dönüşüyordu. Sızan alanlar ölçüldü: `paytr_merchant_key`,
+ * `paytr_merchant_salt`, `paytr_merchant_id` ve (kısa süre) Halköde canlı
+ * kimlikleri.
+ *
+ * Bu yüzden istemciye ARTIK bu dar tip geçer. Buraya alan eklemek, o alanı
+ * HERKESE AÇIK yapmak demektir — sır olan hiçbir şey bu listeye girmemeli.
+ * Yeni bir ödeme sağlayıcısı eklenince kimlik alanları BURAYA YAZILMAZ.
+ */
+export type PublicPaymentSettings = Pick<
+  PaymentSettings,
+  | 'card_gateway'
+  | 'iyzico_enabled'
+  | 'paytr_enabled'
+  | 'halkode_enabled'
+  | 'havale_enabled'
+  | 'cod_enabled'
+>;
+
+/**
  * Sosyal giriş (OAuth) ayarları — admin panelinden yönetilir.
  *
  * NEDEN DB'DE: prod sunucuya SSH kapalı, .env düzenlenemiyor. Kimlikler

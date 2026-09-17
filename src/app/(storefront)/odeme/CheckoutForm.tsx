@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ILLER, getIlceler } from '@/lib/tr-addresses';
-import type { PaymentSettings } from '@/db/schema';
+import type { PublicPaymentSettings } from '@/db/schema';
 
 interface CartView {
   token: string;
@@ -32,7 +32,10 @@ const CARD_GATEWAY_LABEL: Record<string, string> = {
   paytr: 'PayTR',
 };
 
-export function CheckoutForm({ payment }: { payment: PaymentSettings }) {
+// `PublicPaymentSettings` — SIR İÇERMEYEN dar tip. Buraya tam PaymentSettings
+// verilmesi yasak: proplar sayfanın RSC yüküne serileşiyor ve herkese açık
+// oluyor (bkz. db/schema/settings.ts, 17 Eyl 2026 sızıntısı).
+export function CheckoutForm({ payment }: { payment: PublicPaymentSettings }) {
   const [cart, setCart] = useState<CartView | null>(null);
   const [f, setF] = useState({
     first_name: '', last_name: '', phone: '', email: '', address1: '', postal_code: '',
