@@ -1,0 +1,10 @@
+{
+ "sections/via-order-error.liquid": {
+  "once": "f231268b63ba38c94e79b6d59cbb4011",
+  "sonra": "d207d80a75ee9b48dcd74d4e539c1c37"
+ },
+ "sections/via-order-success.liquid": {
+  "once": "8a855c06183c5017d81cc6af92a58f59",
+  "sonra": "24d6b8d9dc7164968422660f9c9e4352"
+ }
+}

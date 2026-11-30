@@ -1,0 +1,31 @@
+{%- comment -%}Via Mood — Ödeme Hatası sayfası{%- endcomment -%}
+<div class="via-err">
+  <div class="via-err__icon">⚠</div>
+  <h1>Ödeme Tamamlanamadı</h1>
+  <p class="via-err__lead" data-err-reason>Ödeme işlemi sırasında bir sorun oluştu. Tutar hesabınızdan çekilmedi.</p>
+  <div class="via-err__actions">
+    <a href="{{ routes.cart_url }}" class="via-err__btn via-err__btn--primary">← Sepete Dön ve Tekrar Dene</a>
+    <a href="https://wa.me/905346917810" class="via-err__btn via-err__btn--wa">💬 WhatsApp Destek</a>
+  </div>
+</div>
+<style>
+  .via-err { max-width: 520px; margin: 60px auto; padding: 0 20px; text-align: center; }
+  .via-err__icon { width: 72px; height: 72px; margin: 0 auto 24px; border-radius: 50%; background: #fff3f3; color: #c62828; font-size: 38px; line-height: 72px; border: 2px solid #ffcdd2; }
+  .via-err h1 { font-size: clamp(1.5rem,4vw,2rem); font-weight: 800; color: #1a1a1a; margin: 0 0 10px; }
+  .via-err__lead { color: #777; font-size: 15px; margin: 0 0 28px; }
+  .via-err__actions { display: grid; gap: 12px; }
+  .via-err__btn { display: inline-block; padding: 13px 24px; border-radius: 8px; font-weight: 700; text-decoration: none; font-size: 14px; }
+  .via-err__btn--primary { background: #f25334; color: #fff; }
+  .via-err__btn--wa { background: #25D366; color: #fff; }
+</style>
+<script>
+(function(){
+  var p = new URLSearchParams(location.search);
+  var reason = p.get('reason');
+  var map = { payment_failed:'Ödeme onaylanmadı. Kart bilgilerinizi kontrol edip tekrar deneyin.', no_token:'Oturum süresi doldu. Lütfen tekrar deneyin.' };
+  if (reason && map[reason]) { var e=document.querySelector('[data-err-reason]'); if(e) e.textContent = map[reason]; }
+})();
+</script>
+{% schema %}
+{ "name": "Ödeme Hatası", "tag": "section", "settings": [], "presets": [{ "name": "Ödeme Hatası" }] }
+{% endschema %}
