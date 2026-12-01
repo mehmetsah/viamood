@@ -252,7 +252,16 @@ export async function POST(req: NextRequest) {
     userAddress: `${body.address1}${body.address2 ? ', ' + body.address2 : ''}, ${body.city}/${body.province}`,
     userPhone: body.phone.replace(/\s/g, ''),
     // ref = merchant_oid → başarı sayfasında "Ödeme Referansı" olarak gösterilir (PayTR panelinde aranabilir)
-    okUrl: `${STOREFRONT}/pages/siparis-alindi?ref=${merchantOid}${draftId ? '&order=' + draftId : ''}`,
+    // #996130-A (madde 2): `yontem=kart&total=…` BURADA eklenir, callback'te DEĞİL —
+    // PayTR callback'i sunucu-sunucu bildirimdir, tarayıcıyı yönlendirmez; başarı URL'i
+    // merchant_ok_url olarak initialize'da kurulur (bkz. paytr/callback/route.ts:10).
+    // `total` = çekilecek tutar (paymentAmountKurus); callback'in `total_amount` alanı
+    // bunu hash doğrulamasıyla sunucu tarafında teyit eder.
+    okUrl:
+      `${STOREFRONT}/pages/siparis-alindi?ref=${merchantOid}` +
+      (draftId ? '&order=' + draftId : '') +
+      '&yontem=kart' +
+      (paymentAmountKurus > 0 ? '&total=' + (paymentAmountKurus / 100).toFixed(2) : ''),
     failUrl: `${STOREFRONT}/pages/odeme-hata?reason=paytr`,
   });
 

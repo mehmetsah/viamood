@@ -93,10 +93,17 @@ export async function POST(req: NextRequest) {
         if ((await getStore()).backend === 'native') await completeNativeCardOrder(draftId);
         else await completeDraftOrder(draftId, istemciBilgisi(req.headers));
       }
+      // #996130-A (madde 2): başarı sayfasına `yontem=kart&total=…` eklenir — Meta
+      // Purchase ve GA4 purchase değeri bu parametreden okunuyor. `paidPrice`
+      // İyzico'nun TAHSİL ETTİĞİ toplam (kargo dahil — src/lib/iyzico/client.ts:256);
+      // gelmezse `total` HİÇ eklenmez.
+      const cekilen = Number(result.paidPrice ?? NaN);
       const okUrl =
         `${STOREFRONT}/pages/siparis-alindi` +
         `?pid=${encodeURIComponent(result.paymentId || '')}` +
-        (draftId ? `&order=${encodeURIComponent(draftId)}` : '');
+        (draftId ? `&order=${encodeURIComponent(draftId)}` : '') +
+        `&yontem=kart` +
+        (Number.isFinite(cekilen) && cekilen > 0 ? `&total=${cekilen.toFixed(2)}` : '');
       return redirectHtml(okUrl);
     }
 
