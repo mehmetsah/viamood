@@ -243,6 +243,19 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
   const q = new URLSearchParams({ ref: invoiceId });
   if (draftId) q.set('order', draftId);
+  // #996130-A (madde 2): Meta Purchase ve GA4 purchase DEĞERİ bu iki parametreden
+  // okunuyor (sections/via-order-success.liquid). Kart yolunda ikisi de GELMİYORDU:
+  // tema tutarı sipariş özeti ucundan beklemek zorunda kalıyordu ve o zincir
+  // koptuğunda ciro sinyali hiç gitmiyordu — Meta'nın «value alanları tespit
+  // edilemiyor» uyarısının ölçülen sebebi bu.
+  // `total` = checkstatus'un döndürdüğü GERÇEKTEN ÇEKİLEN tutar (kuruş → TL, 2 hane);
+  // yoksa hash'teki tutara düşülür. 0/geçersizse parametre HİÇ eklenmez; tema
+  // geçersiz değerle Purchase atmaz (viaMetaPurchase'ın v <= 0 kapısı).
+  q.set('yontem', 'kart');
+  const cekilenKurus = apiKurus > 0 ? apiKurus : hashKurus;
+  if (Number.isFinite(cekilenKurus) && cekilenKurus > 0) {
+    q.set('total', (cekilenKurus / 100).toFixed(2));
+  }
   return redirect(`${STOREFRONT}/pages/siparis-alindi?${q.toString()}`);
 }
 
