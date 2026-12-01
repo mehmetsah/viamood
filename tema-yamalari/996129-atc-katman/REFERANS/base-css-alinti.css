@@ -1,0 +1,46 @@
+/* #996129 · REFERANS — assets/base.css ALINTISI
+   Kaynak : canli tema 195348856964 · assets/base.css
+            md5 e81946d17a97c7f3a55ea6d2eb5bdfea · 4223 satir · 104564 bayt (2026-12-01 GET)
+   Nicin  : civi (tests/996129-atc-katman-olcu.mjs) GERCEK kaskadi sinar — bu alinti
+            ve ardindan ONCESI / SONRASI via-product-overrides.css ayni sirada yuklenir
+            (canlida da boyle: layout/theme.liquid base.css'i ONCE, overrides'i SONRA yukler).
+   Kapsam : YALNIZ katman kurallari. `.add-to-cart-button` ve `add-to-cart-component`
+            kurallari BILEREK alinmadi: base.css ic ice CSS kullaniyor (kirpilmis blok
+            gecersiz CSS uretir) ve `add-to-cart-component{display:none}` fikstur
+            geometrisini bozar. Dugme geometrisi fiksturde 29 Kas CANLI OLCUMUNDEN
+            (dugme kutusu + 32x32 ortalanmis katman) birebir kurulur.
+   Not    : bas.py bu klasoru HIC okumaz (yama.SIRA disinda). Tam base.css commit edilmez. */
+
+/* base.css:4085 */
+.add-to-cart__added {
+  --atc-opacity: 1;
+  --atc-destination: 0px;
+
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px; /* #994771 4px izgara: 0.3rem = 4.8px idi */
+}
+
+/* base.css:4099 */
+.add-to-cart__added-icon {
+  width: 32px;
+  height: 32px;
+}
+
+/* base.css:4105 */
+[data-added='true'] .add-to-cart__added {
+  animation-name: atc-slide;
+}
+
+/* base.css:4217 */
+@keyframes atc-slide {
+  to {
+    opacity: var(--atc-opacity, 1);
+    translate: 0px var(--atc-destination, 0px);
+  }
+}
