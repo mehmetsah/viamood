@@ -1,0 +1,10 @@
+{
+ "assets/via-product-overrides.css": {
+  "once": "ecd8e2b0daff6e8e90939163c6c529a1",
+  "sonra": "33111f826a8dee983aa3ff1b439f1d7f"
+ },
+ "sections/product-information.liquid": {
+  "once": "b6bb7d59d6c8f30eb8eacb89ac6a1f62",
+  "sonra": "15a3b485a96d4e1429baa0cbaacec1e3"
+ }
+}

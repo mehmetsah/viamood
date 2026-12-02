@@ -1,0 +1,105 @@
+/* ============================================================================
+   #996132 · REFERANS — CIVININ SENTETIK SAYFADA GERCEK KASKADI KURMASI ICIN
+   Canli temadan (Admin API GET, 2 Ara) alinan ILGILI kurallar; tam dosyalar
+   depoya alinmadi. bas.py bu klasoru HIC OKUMAZ — yalniz civi okur.
+   Kaynaklar ve md5'leri:
+     assets/via-mobile-app.css             dc417d95200ab8981c2ad9ff5a526223
+     snippets/via-mobile-bottom-nav.liquid a3fa9ac244a2761a66d472ec28e24f5b
+     snippets/via-cookie-consent.liquid    976fa4b049f2f41cac20b2575d77f1da
+     sections/whatsapp-sticky.liquid       0c770c4246e58a385fbd9171ca63f6d9
+   ============================================================================ */
+
+/* --- via-mobile-app.css:28 + :30-37 — body alt bosluk (nav icin) --- */
+@media (max-width: 749px) {
+  body {
+    font-size: 14px !important;
+    padding-bottom: 70px !important;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    background: #f7f7f8 !important;
+  }
+
+}
+
+/* --- via-mobile-app.css:802-815 — alt nav: fixed, bottom 0, z 1001, h 64 --- */
+@media (max-width: 749px) {
+  .vm-bottom-nav {
+    display: flex !important;
+    position: fixed !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    z-index: 1001 !important; /* search/menü drawer'ların ÜSTÜNDE — her zaman görünür */
+    background: #fff;
+    border-top: 1px solid #ececec;
+    padding: 6px 0 calc(6px + env(safe-area-inset-bottom, 0px));
+    height: 64px;
+    box-shadow: 0 -2px 8px rgba(0,0,0,0.06);
+  }
+}
+
+/* --- via-mobile-app.css:1090-1094 — serit nav'in ustune itiliyor --- */
+@media (max-width: 749px) {
+  .sticky-add-to-cart__bar {
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+/* --- via-mobile-app.css:1117-1121 — #wa-fab serit yapisikken 200px --- */
+@media (max-width: 749px) {
+  body:has(.sticky-add-to-cart__bar[data-stuck="true"]) #wa-fab {
+    bottom: calc(200px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+/* --- sections/whatsapp-sticky.liquid:71-74 ve :99-102 — #wa-fab'in KENDI bicimi:
+       fixed, z 9998, masaustu 60px / mobil 52px daire. Canlida bu <style> bolum
+       icinde, yani via-product-overrides.css'TEN SONRA geliyor; burada once
+       yukleniyor — paketin kurali `!important` + daha yuksek ozgullukte oldugu
+       icin sonuc ayni (kapi zaten hesaplanan degeri olcuyor). --- */
+  .wa-fab{position:fixed;right:20px;bottom:20px;z-index:9998;font-family:inherit}
+  .wa-fab__main{position:relative;width:60px;height:60px;border-radius:50%;border:0;background:#25D366;color:#fff;cursor:pointer;box-shadow:0 4px 18px rgba(37,211,102,.45);display:flex;align-items:center;justify-content:center;transition:transform .25s ease,box-shadow .25s ease}
+  .wa-fab__main:hover{transform:scale(1.08);box-shadow:0 6px 22px rgba(37,211,102,.55)}
+  .wa-fab__icon{width:32px;height:32px}
+  @media (max-width: 749px) {
+    .wa-fab{right:14px;bottom:80px}
+    .wa-fab__main{width:52px;height:52px}
+  }
+
+/* --- via-mobile-app.css:571-578 — tema `[class*="add-to-cart"] button` ic bosluk
+       dayatmasi; via-product-overrides.css:574-576'daki olculmus notun kaynagi --- */
+@media (max-width: 749px) {
+  .add-to-cart-button,
+  [class*="add-to-cart"] button {
+    flex: 1 !important;
+    padding: 12px !important;
+    font-size: 14px !important;
+    border-radius: 10px !important;
+    font-weight: 700 !important;
+  }
+}
+
+/* --- via-mobile-bottom-nav.liquid:80-90 — .vm-search overlay (bottom 64px, z 998)
+       :90 ONEMLI: overlay normalde `hidden` oldugu icin display:none --- */
+  .vm-search { display: none; }
+  @media (max-width: 749px) {
+    .vm-search {
+      display: block; position: fixed;
+      top: 0; left: 0; right: 0;
+      bottom: 64px; /* bottom nav HER ZAMAN görünür kalsın */
+      z-index: 998;
+      background: #fff;
+      overflow-y: auto;
+    }
+    .vm-search[hidden] { display: none !important; }
+}
+
+/* --- via-cookie-consent.liquid:3-10 — cerez bandi (z 99990; <=600px bottom 72px) --- */
+#vm-cookie{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:99990;max-width:560px;width:calc(100% - 24px);background:#fff;color:#1a1a1a;border:1px solid #eee;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.18);padding:16px 18px;font-size:13px;line-height:1.5;display:none}
+#vm-cookie.is-on{display:block}
+#vm-cookie .vm-cc-row{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
+#vm-cookie button{cursor:pointer;border-radius:10px;padding:9px 16px;font-weight:600;font-size:13px;border:1px solid #f25334}
+#vm-cookie .vm-cc-accept{background:#f25334;color:#fff}
+#vm-cookie .vm-cc-reject{background:#fff;color:#f25334}
+#vm-cookie a{color:#f25334;text-decoration:underline}
+@media (max-width:600px){#vm-cookie{bottom:72px}}
