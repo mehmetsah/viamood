@@ -1,0 +1,17 @@
+{
+  "sections": {
+    "checkout": {
+      "type": "via-checkout",
+      "settings": {
+        "api_base": "https:\/\/mctpt0va3m.execute-api.eu-north-1.amazonaws.com\/prod",
+        "free_shipping_all": true,
+        "free_shipping_threshold": 1550,
+        "kart_gateway": "halkode",
+        "cod_enabled": true
+      }
+    }
+  },
+  "order": [
+    "checkout"
+  ]
+}
