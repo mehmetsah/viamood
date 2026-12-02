@@ -5,6 +5,8 @@
 | | |
 |---|---|
 | **Canlı tema** | ✅ **195348856964** · `ON-KAPI OK` (canlı = ÖNCESİ doğrulandı) · `PUT 200` + `GET-BACK OK` |
+| **PR** | **#56** — <https://github.com/mehmetsah/viamood/pull/56> · CI `verify` **yeşil** · merge commit **`f594823`** · dal **silinmedi** |
+| **Deploy** | ✅ `af6b942 → f594823` · 29 göç · `tsc` temiz · build OK · **«deploy BİTTİ (başarılı)» 19:25:53** · pm2 `viamood-web` **online**, restart 10, **unstable 0** · `hesap.viamood.com.tr` **200** · `viamood.com.tr/` **200** · `/pages/odeme` **200** |
 | Önizleme teması | **198424494212** — `996132 mobil serit ONIZLEME (Yunus)` (duruyor) |
 | Önizleme (ürün, mobil) | <https://viamood.com.tr/products/etiketli-18li-antrasit-ekonomik-kirilmaz-saklama-kabi-seti-x6-175-12-05-lt?preview_theme_id=198424494212> |
 | Önizleme (koleksiyon) | <https://viamood.com.tr/collections/cok-satanlar-1?preview_theme_id=198424494212> |
