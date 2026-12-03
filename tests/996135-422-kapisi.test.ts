@@ -196,6 +196,45 @@ describe('9.1 · taslak açılamayınca ÖDEME HİÇ BAŞLAMIYOR (rota gerçekte
   });
 });
 
+describe('9.1 · KAPI ATLATILAMIYOR — istemciden gelen draft_order_id (bağımsız inceleme)', () => {
+  /* Bulgu 2: `body.draft_order_id` doğrulanmadan kabul ediliyordu.
+     `0` gönderen biri `0 == null` yanlış olduğu için kapıdan GEÇİYOR, İyzico
+     formu açılıyor ve KART ÇEKİLİYORDU. Aşağıdaki değerlerin HİÇBİRİ taslak
+     yerine geçmemeli: rota kendi taslağını açmaya çalışmalı, açamazsa 422. */
+  for (const kotu of [0, -1, 1.5, '1318136643716', null, true, {}] as unknown[]) {
+    it(`iyzico: draft_order_id=${JSON.stringify(kotu)} kapıyı GEÇEMEZ`, async () => {
+      taslakSonuc.mockResolvedValue({
+        draftId: null, sinif: 'sunucu', denemeler: [], toplamMs: 3, govde: null,
+      });
+      const { POST } = await import('@/app/api/v1/payment/iyzico/initialize/route');
+      const r = await POST(new Request('https://api.test/api/v1/payment/iyzico/initialize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', origin: 'https://magaza.test' },
+        body: JSON.stringify({ ...GOVDE, draft_order_id: kotu }),
+      }) as never);
+      expect(r.status).toBe(422);
+      expect(iyzInit, 'İyzico formu açıldı — kart çekilebilirdi').not.toHaveBeenCalled();
+      // Rota kendi taslağını açmayı DENEMİŞ olmalı (alanı yok saydı).
+      expect(taslakSonuc).toHaveBeenCalled();
+    });
+  }
+
+  it('iyzico: GEÇERLİ bir draft_order_id hâlâ kabul ediliyor (davranış korundu)', async () => {
+    taslakSonuc.mockResolvedValue({ draftId: null, sinif: 'sunucu', denemeler: [], toplamMs: 3, govde: null });
+    const { POST } = await import('@/app/api/v1/payment/iyzico/initialize/route');
+    const r = await POST(new Request('https://api.test/api/v1/payment/iyzico/initialize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', origin: 'https://magaza.test' },
+      body: JSON.stringify({ ...GOVDE, draft_order_id: 1318136643716 }),
+    }) as never);
+    const j = (await r.json()) as { ok?: boolean };
+    expect(j.ok).toBe(true);
+    expect(iyzInit).toHaveBeenCalled();
+    // Taslak zaten elde olduğu için YENİDEN açılmaya çalışılmadı.
+    expect(taslakSonuc).not.toHaveBeenCalled();
+  });
+});
+
 describe('9.1 · BAŞARI YOLU kapıdan ETKİLENMİYOR (aynı rota, taslak açılıyor)', () => {
   for (const s of SAGLAYICILAR) {
     it(`${s.ad}: taslak açılınca sağlayıcı ÇAĞRILIYOR ve yanıt ok`, async () => {

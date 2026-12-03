@@ -32,6 +32,20 @@
   })();
 </script>
 
+{%- comment -%}
+  ⛔ VARSAYILAN GİZLE — markup'tan ÖNCE.
+  Bu dört kural dosyanın altındaki `{% stylesheet %}` bloğunda da var; ORASI
+  markup'tan ~70 satır SONRA geldiği için, ayrıştırıcı oraya varmadan BAŞARILI
+  ödeme yapmış bir müşteri «siparişiniz tamamlanamadı / Tekrar ödeme yapmayın»
+  metnini bir kare görebilirdi (bağımsız inceleme, 3 Ara 2026). Burada tekrar
+  edilmesi bilinçli: başarı yolunda yanlış metin HİÇBİR karede görünmemeli.
+  Aşağıdaki blok yalnız GİZLER; görünüm/ölçü kuralı içermez.
+{%- endcomment -%}
+<style>
+  .via-success [data-vm-bekliyor],
+  .via-success svg[data-vm-ikon-bekliyor] { display: none; }
+</style>
+
 <div class="via-success">
   <div class="via-success__icon">
     <svg data-vm-ikon-basarili viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -42,7 +56,7 @@
     </svg>
   </div>
   <h1 data-vm-basarili>{{ section.settings.title | default: 'Siparişiniz Alındı!' }}</h1>
-  <h1 data-vm-bekliyor>Ödemeniz alındı, siparişiniz hazırlanıyor</h1>
+  <h1 data-vm-bekliyor>Ödemeniz alındı — sipariş kaydınız tamamlanamadı</h1>
   <p class="via-success__lead" data-vm-basarili>{{ section.settings.subtitle | default: 'Teşekkür ederiz — ödemeniz başarıyla tamamlandı, siparişiniz hazırlanıyor.' }}</p>
   <p class="via-success__lead" data-vm-bekliyor>Ödemeniz bankadan başarıyla alındı. Sipariş kaydınız teknik bir aksaklık yüzünden tamamlanamadı; ekibimiz bilgilendirildi ve siparişinizi elle oluşturacak. <strong>Tekrar ödeme yapmayın.</strong></p>
 

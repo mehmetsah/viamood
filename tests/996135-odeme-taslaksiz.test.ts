@@ -149,8 +149,9 @@ describe('A · TEKRAR — yalnız KESİN BAŞARISIZ sınıflarda', () => {
     expect(fetchSahte).toHaveBeenCalledTimes(2);
   });
 
-  for (const kod of ['ECONNREFUSED', 'ENOTFOUND', 'ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN']) {
-    it(`bağlantı kurulamadı (${kod}) tekrar edilir — istek karşıya GİTMEDİ`, async () => {
+  // SOKET HİÇ KURULMADI → tek bayt gitmedi → taslak OLAMAZ → tekrar GÜVENLİ.
+  for (const kod of ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']) {
+    it(`soket kurulamadı (${kod}) tekrar edilir — istek karşıya GİTMEDİ`, async () => {
       fetchSahte
         .mockRejectedValueOnce(agHatasi(kod))
         .mockResolvedValueOnce(yanit(201, { draft_order: { id: 5 } }));
@@ -159,6 +160,45 @@ describe('A · TEKRAR — yalnız KESİN BAŞARISIZ sınıflarda', () => {
       expect(s.draftId).toBe(5);
     });
   }
+
+  /* ⛔ BAĞIMSIZ İNCELEMENİN BULDUĞU AÇIK (3 Ara 2026) — ÇİFT TASLAK.
+     Bu dört kod eskiden «bağlantı kurulamadı» sayılıp TEKRAR ediliyordu.
+     Yanlıştı: dördü de istek GİTTİKTEN sonra, hatta Shopify taslağı
+     YAZDIKTAN sonra yanıt okunurken doğabilir (`await resp.json()` →
+     `TypeError: terminated`, `cause.code = UND_ERR_SOCKET`). Tekrar
+     edilseydi tek ödeme için İKİ taslak açılırdı. */
+  for (const kod of ['ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'UND_ERR_SOCKET']) {
+    it(`${kod} soket KURULDUKTAN sonra doğabilir → BELİRSİZ, tekrar YOK`, async () => {
+      fetchSahte.mockRejectedValue(agHatasi(kod));
+      const s = await shopifyTaslakAc('halkode', PAYLOAD);
+      expect(s.denemeler[0]?.sinif).toBe('zaman-asimi');
+      expect(fetchSahte, `${kod} için İKİNCİ istek atıldı — çift taslak riski`).toHaveBeenCalledTimes(1);
+      expect(s.draftId).toBeNull();
+    });
+  }
+
+  it('201 ALINDIKTAN SONRA gövde koparsa İKİNCİ istek ATILMAZ (gerçek çift taslak senaryosu)', async () => {
+    // Shopify taslağı YAZDI (201) ama gövde aktarımı kesildi.
+    const kopuk = Object.assign(new TypeError('terminated'), {
+      cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }),
+    });
+    fetchSahte.mockResolvedValue({
+      ok: true, status: 201,
+      json: () => Promise.reject(kopuk),
+      text: () => Promise.reject(kopuk),
+    });
+    const s = await shopifyTaslakAc('halkode', PAYLOAD);
+    expect(fetchSahte, 'İKİNCİ POST atıldı — Shopify tarafında İKİ taslak olurdu').toHaveBeenCalledTimes(1);
+    expect(s.draftId).toBeNull();
+    expect(s.sinif).toBe('zaman-asimi');
+  });
+
+  it('TANIMADIĞIMIZ taşıma hatası da BELİRSİZ sayılır (çöp tenekesi kuralı)', async () => {
+    fetchSahte.mockRejectedValue(new TypeError('fetch failed'));
+    const s = await shopifyTaslakAc('halkode', PAYLOAD);
+    expect(fetchSahte).toHaveBeenCalledTimes(1);
+    expect(s.sinif).toBe('zaman-asimi');
+  });
 
   it('4xx (429 hariç) TEKRAR EDİLMEZ — gövde/izin hatası tekrarla düzelmez', async () => {
     fetchSahte.mockResolvedValue(yanit(422, { errors: { line_items: ['not found'] } }));
@@ -421,6 +461,30 @@ describe('C · callback — `order` yalnız sipariş GERÇEKTEN oluştuysa eklen
     expect(CB.halkode).toContain("q.set('total', (cekilenKurus / 100).toFixed(2));");
     expect(CB.iyzico).toContain('`&yontem=kart`');
     expect(CB.iyzico).toContain('`&total=${cekilen.toFixed(2)}`');
+  });
+});
+
+describe('C · TEMA — bağımsız incelemenin bulduğu iki kusur kapandı', () => {
+  it('varsayılan-gizle kuralı markuptan ÖNCE geliyor (başarı yolunda FOUC yok)', () => {
+    const s = oku('tema-yamalari/996135-siparis-bekliyor/SONRASI/sections__via-order-success.liquid');
+    const erkenStil = s.indexOf('<style>');
+    const ilkBekliyorMarkup = s.indexOf('<h1 data-vm-bekliyor');
+    expect(erkenStil).toBeGreaterThan(-1);
+    expect(erkenStil, 'gizleme kuralı markuptan SONRA — ödemesi BAŞARILI müşteri bir kare «tamamlanamadı» görebilir')
+      .toBeLessThan(ilkBekliyorMarkup);
+    // Erken blok YALNIZ gizler: görünüm kuralı taşımaz.
+    const blok = s.slice(erkenStil, s.indexOf('</style>', erkenStil));
+    expect(blok).toContain('display: none');
+    for (const t2 of ['color', 'font', 'margin', 'padding', 'background', '!important']) {
+      expect(blok, `erken blokta görünüm kuralı: ${t2}`).not.toContain(t2);
+    }
+  });
+
+  it('bekleyen başlık, gövdeyle ÇELİŞMİYOR (29 Kas şikâyetinin tam konusu)', () => {
+    const s = oku('tema-yamalari/996135-siparis-bekliyor/SONRASI/sections__via-order-success.liquid');
+    const h1 = s.slice(s.indexOf('<h1 data-vm-bekliyor'), s.indexOf('</h1>', s.indexOf('<h1 data-vm-bekliyor')));
+    expect(h1, 'başlık «hazırlanıyor» diyor ama gövde «tamamlanamadı» diyor').not.toContain('hazırlanıyor');
+    expect(h1).toContain('tamamlanamadı');
   });
 });
 

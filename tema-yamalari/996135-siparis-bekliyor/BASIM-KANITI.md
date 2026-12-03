@@ -7,7 +7,7 @@
 | İş | MADDE 9 · 9.5'in tema kısmı (#996135) |
 | Dosya | `sections/via-order-success.liquid` — **tek dosya** |
 | ÖNCESİ | `c98936824eb775eba73f6f8183feeafa` · 21 248 B · CR 0 (= 996130 SONRASI, bugünkü canlı) |
-| SONRASI | `bd323de3f2eb73ca94a27d44af7f02b6` · 24 807 B · CR 0 |
+| SONRASI | `487af937c36869efadc144be3992f8c1` · 25 513 B · CR 0 |
 | KURU | ✅ `ON-KAPI OK` · canlı tema 195348856964 = ÖNCESİ · **PUT yok** |
 | ÖNİZLEME | ✅ **198470271108** · `PUT 200` · `GET-BACK OK` |
 | Ölçüm | **108/108** (390 + 1280 px × başarılı/bekleyen × önizleme/canlı) |
@@ -77,7 +77,7 @@ Her satır **390 ve 1280 px**'te, **önizleme ve canlı** temada ayrı ölçüld
 |---|---|
 | `data-vm-odeme-durum` | **`bekliyor`** |
 | «Siparişiniz Alındı» ifadesi | sayfada **hiç yok** |
-| Görünen tek `h1` | `Ödemeniz alındı, siparişiniz hazırlanıyor` |
+| Görünen tek `h1` | `Ödemeniz alındı — sipariş kaydınız tamamlanamadı` |
 | Açıklama | «…ekibimiz bilgilendirildi ve siparişinizi elle oluşturacak. **Tekrar ödeme yapmayın.**» |
 | Yanlış kargo sözü · e-posta sözü · takip bağlantısı | **yok / gizli** |
 | Ödeme referansı (`vm…`) | **görünür** + «bu numarayı iletin» uyarısı + WhatsApp |
@@ -86,6 +86,13 @@ Her satır **390 ve 1280 px**'te, **önizleme ve canlı** temada ayrı ölçüld
 | Meta/GA4 damgası · purchase ağ isteği | **yok** (üç bağımsız kanıt) |
 | Yatay taşma · onay çerezi | 0 · yazılmadı |
 | **Canlıda (yamasız) aynı URL** | hâlâ **«Siparişiniz Alındı!»** ⟵ negatif kanıt |
+
+## Bağımsız incelemenin bu pakette bulduğu iki kusur — DÜZELTİLDİ
+
+| # | Kusur | Düzeltme |
+|---|---|---|
+| **3** | `[data-vm-bekliyor]{display:none}` markup'tan **~70 satır SONRA** geliyordu. Ayrıştırıcı oraya varmadan, ödemesi **BAŞARILI** bir müşteri «tamamlanamadı / **Tekrar ödeme yapmayın**» metnini bir kare görebilirdi — yani «başarı yolu bayt bayt aynı» kuralı delinmişti | Gizleme kuralı, markup'tan **ÖNCE**, erken betiğin hemen yanına ayrı bir `<style>` olarak kondu. `yama.py` artık `<style>`'ın `<h1 data-vm-bekliyor>`'dan önce geldiğini ve o blokta **hiçbir görünüm kuralı olmadığını** kapıyla sınıyor |
+| **11** | Bekleyen başlık «siparişiniz **hazırlanıyor**» diyordu — iki satır altındaki gövde «sipariş kaydınız **tamamlanamadı**» derken. 29 Kas şikâyeti tam olarak «siparişim var sanmıştım»dı | Başlık **«Ödemeniz alındı — sipariş kaydınız tamamlanamadı»** oldu. `yama.py` başlıkta «hazırlanıyor» geçmesini **yasaklıyor** |
 
 ## Önizleme adresleri
 

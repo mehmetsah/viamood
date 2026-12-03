@@ -18,12 +18,8 @@ import { ensureTrCustomer } from '@/lib/shopify/customer-locale';
 import { getStore, type StorefrontOrderBody } from '@/lib/store';
 import { createNativeCardPendingOrder } from '@/lib/store/native-create-order';
 import { trustedDiscountDetailed } from '@/lib/shopify/discount-resolve';
-import { taslakKaynakAlanlari } from '@/lib/kaynak/kaynak-izi';
+import { taslakKaynakAlanlari, metinSuz } from '@/lib/kaynak/kaynak-izi';
 import { shopifyTaslakAc, TASLAK_ACILAMADI } from '@/lib/odeme/taslak-ac';
-
-interface DraftOrderResp {
-  draft_order?: { id: number; invoice_url?: string };
-}
 
 /**
  * İyzico ödemesi öncesi Shopify'da "open" draft order yaratır.
@@ -120,10 +116,14 @@ async function createDraftOrder(body: InitBody): Promise<{ id: number | null; ha
     }
     return { id: _did, hata };
   } catch (e) {
-    // Buraya yalnız adres defteri yazımı patlarsa düşülür (taslak isteği kendi
-    // hatasını yutar). Taslak AÇILMIŞ olabilir; id'yi kaybetmemek için ayrı dal yok —
-    // eski davranış korunur ve hata sınıfı 'adres-yazimi' olarak işaretlenir.
-    hata = e instanceof Error ? e.message.slice(0, 120) : 'adres-yazimi';
+    // Son savunma. Buraya yalnız adres defteri yazımı patlarsa düşülebilirdi ama
+    // `upsertCustomerAddress` gövdesinin tamamını kendi `try/catch`'ine alıp
+    // `void` döndüğü için (`lib/shopify/customer-address.ts:33-134`) PRATİKTE
+    // ULAŞILMAZ — eski yorumun «'adres-yazimi' olarak işaretlenir» cümlesi de
+    // doğru değildi, o ad hiç kullanılmıyordu. Yine de kaldırılmıyor: bir gün
+    // yukarıdaki çağrılardan biri fırlatırsa sessizce ödeme başlatmayalım.
+    // ⛔ Metin LOGA gidiyor (`:328` `sinif:`), bu yüzden `metinSuz`den geçer.
+    hata = metinSuz(e instanceof Error ? e.message : String(e), 120);
     return { id: null, hata };
   }
 }
@@ -303,7 +303,20 @@ export async function POST(req: NextRequest) {
   // body.draft_order_id varsa onu kullan (idempotent), yoksa yeni yarat.
   const yerliDepo = (await getStore()).backend === 'native';
   let taslakHatasi = '';
-  let draftOrderId: number | null = body.draft_order_id ?? null;
+  // ⛔ BAĞIMSIZ İNCELEME DÜZELTMESİ (3 Ara 2026) — KAPI ATLATILABİLİYORDU.
+  // `body.draft_order_id` İSTEMCİDEN gelir ve eskiden doğrulanmadan kabul
+  // ediliyordu. `draft_order_id: 0` gönderen biri `0 == null` yanlış olduğu için
+  // 422 kapısından GEÇİYOR, `?draft=0` ile İyzico formu açılıyor ve KART
+  // ÇEKİLİYORDU; callback'te `'0'` doğru-değerli bir METİN olduğu için complete
+  // 404 veriyor ve müşteri `durum=siparis-bekliyor` görüyordu — yani 9.1'in
+  // imkânsız kılmakla yükümlü olduğu «para çekildi, sipariş yok» hâli.
+  // Artık yalnız POZİTİF TAM SAYI kabul edilir; değilse alan YOK sayılır ve
+  // taslak normal yoldan açılır (depoda bu alanı gönderen bir akış yok).
+  const istemciTaslak = body.draft_order_id;
+  let draftOrderId: number | null =
+    typeof istemciTaslak === 'number' && Number.isInteger(istemciTaslak) && istemciTaslak > 0
+      ? istemciTaslak
+      : null;
   if (draftOrderId == null) {
     if (yerliDepo) {
       draftOrderId = await createNativeCardPendingOrder(body as unknown as StorefrontOrderBody);

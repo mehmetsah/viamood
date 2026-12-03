@@ -17,10 +17,13 @@
  * ⚠️ ÇİFT TASLAK RİSKİ — niçin bu sınıflar (Yunus'un şartı, 3 Ara):
  *   Tekrar YALNIZ şu üç durumda yapılır; üçünde de Shopify isteği ya hiç ALMADI
  *   ya da işlemeden REDDETTİ, dolayısıyla ortada oluşmuş bir taslak OLAMAZ:
- *     · `ag`          — bağlantı hiç kurulamadı (DNS/ECONNREFUSED/ECONNRESET): bayt gitmedi
+ *     · `ag`          — soket HİÇ kurulamadı (ECONNREFUSED / DNS / bağlantı
+   *                        evresi zaman aşımı): tek bayt HTTP gitmedi
  *     · `oran-siniri` — HTTP 429: Shopify isteği kuyruğa bile almadan reddetti
  *     · `sunucu`      — HTTP 5xx YANITI: Shopify hata döndürdü
- *   ⛔ ZAMAN AŞIMI (`zaman-asimi`) TEKRAR EDİLMEZ. Belirsiz tek durum budur:
+ *   ⛔ ZAMAN AŞIMI (`zaman-asimi`) TEKRAR EDİLMEZ. Bu sınıf, süre dolmasının
+ *   yanında SOKET KURULDUKTAN SONRAKİ her taşıma hatasını da kapsar
+ *   (ECONNRESET, EPIPE, ETIMEDOUT, UND_ERR_SOCKET ve tanınmayan `fetch failed`):
  *   istek Shopify'a ulaşmış ve taslak GERÇEKTEN açılmış olabilir. Tekrar edilseydi
  *   İKİNCİ taslak doğardı. Bunun yerine akış 422 ile durur: geriye kalan tek şey
  *   ödemesiz, zararsız, elle kapatılabilir ÖKSÜZ bir taslaktır. «Para çekildi,
@@ -73,9 +76,15 @@ export interface TaslakSonucu {
 
 export const AZAMI_DENEME = 3;
 /** Tek denemenin süre sınırı. Shopify taslak açılışı normalde <1 sn sürer. */
-export const DENEME_SURE_MS = 8000;
-/** Tüm adımın tavanı — müşteri ödeme formunu beklerken sonsuza kadar asılı kalmasın. */
-export const TOPLAM_SURE_MS = 20000;
+export const DENEME_SURE_MS = 6000;
+/**
+ * Tüm adımın tavanı. 20 sn'den 15 sn'ye ÇEKİLDİ (bağımsız inceleme, 3 Ara 2026):
+ * bu adım `trustedDiscountDetailed` + `ensureTrCustomer` + `getStore` turlarının
+ * ÜSTÜNE biniyor. Toplam, ağ geçidinin 29 sn'lik tavanını aşarsa müşteri bizim
+ * açık «para çekilmedi» metnimizi DEĞİL, temanın genel «Bağlantı hatası»nı görür —
+ * yani bu işin tam da iletmek için yazıldığı mesaj düşerdi.
+ */
+export const TOPLAM_SURE_MS = 15000;
 const BEKLEME_MS = [300, 900] as const;
 
 function uyku(ms: number): Promise<void> {
@@ -91,14 +100,31 @@ function istisnaSinifi(e: unknown): { sinif: HataSinifi; detay: string } {
     (e as { code?: string } | null)?.code ??
     '';
   const mesaj = e instanceof Error ? e.message : String(e);
-  // undici: ECONNREFUSED / ENOTFOUND / EAI_AGAIN / ECONNRESET / EPIPE → bağlantı kurulamadı
-  if (/^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNRESET|EPIPE|ETIMEDOUT|UND_ERR_SOCKET)$/.test(String(kod))) {
-    // ⚠ ETIMEDOUT bir SOKET zaman aşımıdır: TCP el sıkışması tamamlanmadı, HTTP
-    // isteği karşıya hiç GİTMEDİ. Uygulama düzeyindeki `zaman-asimi`nden farklı
-    // ve tekrarı güvenli. Yanlış sınıflandırmamak için ayrı tutuldu.
+  // ⛔ BAĞIMSIZ İNCELEME DÜZELTMESİ (3 Ara 2026) — ÇİFT TASLAK AÇIĞI KAPATILDI.
+  // Önceki sürüm ECONNRESET / EPIPE / ETIMEDOUT / UND_ERR_SOCKET'i «bağlantı
+  // kurulamadı, bayt gitmedi» sayıp TEKRAR ediyordu. YANLIŞTI: bu dördü isteğin
+  // KARŞIYA GİTMESİNDEN SONRA, hatta Shopify taslağı YAZDIKTAN sonra yanıt
+  // gövdesi okunurken de doğar (`await resp.json()` → `TypeError: terminated`,
+  // `cause.code = UND_ERR_SOCKET`). Tekrarlansaydı İKİNCİ taslak açılırdı —
+  // tam da önlemekle yükümlü olduğumuz şey.
+  //
+  // TEKRARLANIR yalnız GÖNDERİM ÖNCESİ olduğu KESİN olanlar:
+  if (/^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|UND_ERR_CONNECT_TIMEOUT)$/.test(String(kod))) {
+    // ECONNREFUSED: karşı uç bağlantıyı reddetti · ENOTFOUND/EAI_AGAIN: DNS
+    // çözülemedi · UND_ERR_CONNECT_TIMEOUT: BAĞLANTI evresi zaman aşımı.
+    // Üçünde de soket hiç kurulmadı → tek bayt HTTP gitmedi → taslak OLAMAZ.
     return { sinif: 'ag', detay: `${kod}` };
   }
-  if (/fetch failed|network|socket hang up/i.test(mesaj)) return { sinif: 'ag', detay: metinSuz(mesaj, 120) };
+  // Geri kalan taşıma hataları BELİRSİZ: istek gitmiş ve işlenmiş olabilir.
+  if (/^(ECONNRESET|EPIPE|ETIMEDOUT|UND_ERR_SOCKET|UND_ERR_HEADERS_TIMEOUT|UND_ERR_BODY_TIMEOUT)$/.test(String(kod))) {
+    return { sinif: 'zaman-asimi', detay: `${kod} (belirsiz — tekrar YOK)` };
+  }
+  // ⚠ ÇÖP TENEKESİ KURALI: undici her taşıma hatasını `TypeError: fetch failed`
+  // diye sarar. Tanımadığımız bir hatayı «tekrarlanabilir» saymak, bilmediğimiz
+  // bir durumda ikinci taslak açmak demektir. Tanımadığımız her şey BELİRSİZDİR.
+  if (/fetch failed|network|socket hang up|terminated/i.test(mesaj)) {
+    return { sinif: 'zaman-asimi', detay: metinSuz(mesaj, 120) + ' (belirsiz — tekrar YOK)' };
+  }
   return { sinif: 'bicim', detay: metinSuz(mesaj, 120) };
 }
 
@@ -209,9 +235,15 @@ export async function shopifyTaslakAc(
 
   // 9.3 — TEK satırda: sağlayıcı, sınıf, HTTP kodu, Shopify gövdesi, deneme sayısı, süre.
   // Kişisel veri YOK: gövde `metinSuz`den geçti, taslak içeriği hiç basılmadı.
-  console.error(`[${saglayici}/taslak] TASLAK AÇILAMADI · sınıf=${son} · ödeme BAŞLATILMAYACAK`, {
+  // BULGU 7 (bağımsız inceleme): başlıkta YALNIZ son denemenin sınıfı yazıyordu.
+  // Son deneme süre tavanına çarpıp anında `zaman-asimi` olabildiği için başlık
+  // «taslak gerçekten açılmış OLABİLİR» diye okunuyor ve nöbetçiyi hiç var
+  // olmamış bir öksüz taslağı aramaya gönderiyordu. Artık TÜM sınıflar yazılıyor.
+  const siniflar = [...new Set(denemeler.map((x) => x.sinif))].join('+');
+  console.error(`[${saglayici}/taslak] TASLAK AÇILAMADI · sınıf=${siniflar} · ödeme BAŞLATILMAYACAK`, {
     saglayici,
     sinif: son,
+    siniflar,
     tekrarlandi: denemeler.length > 1,
     denemeler: denemeler.map((d) => ({ no: d.no, sinif: d.sinif, http: d.http ?? null, ms: d.ms, detay: d.detay })),
     toplamMs: Date.now() - basladi,

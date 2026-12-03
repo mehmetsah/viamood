@@ -61,6 +61,20 @@ YENI.append("""{%- comment -%}
   })();
 </script>
 
+{%- comment -%}
+  ⛔ VARSAYILAN GİZLE — markup'tan ÖNCE.
+  Bu dört kural dosyanın altındaki `{% stylesheet %}` bloğunda da var; ORASI
+  markup'tan ~70 satır SONRA geldiği için, ayrıştırıcı oraya varmadan BAŞARILI
+  ödeme yapmış bir müşteri «siparişiniz tamamlanamadı / Tekrar ödeme yapmayın»
+  metnini bir kare görebilirdi (bağımsız inceleme, 3 Ara 2026). Burada tekrar
+  edilmesi bilinçli: başarı yolunda yanlış metin HİÇBİR karede görünmemeli.
+  Aşağıdaki blok yalnız GİZLER; görünüm/ölçü kuralı içermez.
+{%- endcomment -%}
+<style>
+  .via-success [data-vm-bekliyor],
+  .via-success svg[data-vm-ikon-bekliyor] { display: none; }
+</style>
+
 <div class="via-success">
   <div class="via-success__icon">
     <svg data-vm-ikon-basarili viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -71,7 +85,7 @@ YENI.append("""{%- comment -%}
     </svg>
   </div>
   <h1 data-vm-basarili>{{ section.settings.title | default: 'Siparişiniz Alındı!' }}</h1>
-  <h1 data-vm-bekliyor>Ödemeniz alındı, siparişiniz hazırlanıyor</h1>
+  <h1 data-vm-bekliyor>Ödemeniz alındı — sipariş kaydınız tamamlanamadı</h1>
   <p class="via-success__lead" data-vm-basarili>{{ section.settings.subtitle | default: 'Teşekkür ederiz — ödemeniz başarıyla tamamlandı, siparişiniz hazırlanıyor.' }}</p>
   <p class="via-success__lead" data-vm-bekliyor>Ödemeniz bankadan başarıyla alındı. Sipariş kaydınız teknik bir aksaklık yüzünden tamamlanamadı; ekibimiz bilgilendirildi ve siparişinizi elle oluşturacak. <strong>Tekrar ödeme yapmayın.</strong></p>
 """)
@@ -195,6 +209,20 @@ def _liquid(v):
     for t in ('fetch(', 'XMLHttpRequest', 'innerHTML', 'document.write', 'cookie'):
         assert t not in erken, 'DUR: erken betikte yasak ifade: %s' % t
 
+    # BULGU 3 kapisi: varsayilan-gizle kurali markup'tan ONCE olmali.
+    k = s.index('<style>')
+    h1 = s.index('<h1 data-vm-bekliyor')
+    assert k < h1, 'DUR: varsayilan-gizle CSS markuptan SONRA kaldi (FOUC riski)'
+    erken_css = s[k:s.index('</style>', k)]
+    assert erken_css.count('display: none') == 1, 'DUR: erken CSS tek is yapmali'
+    for t in ('color', 'font', 'margin', 'padding', 'background', 'width', '!important'):
+        assert t not in erken_css, 'DUR: erken CSS gorunum kurali tasiyor: %s' % t
+
+    # BULGU 11 kapisi: bekleyen baslik «hazirlaniyor» DEMEZ (govdeyle celisirdi).
+    b = s[h1:s.index('</h1>', h1)]
+    assert 'hazırlanıyor' not in b, 'DUR: bekleyen baslik govdeyle celisiyor'
+    assert 'tamamlanamadı' in b, 'DUR: bekleyen baslik durumu soylemiyor'
+
     # Sayimlar.
     def say(metin, p):
         return len(re.findall(re.escape(p), metin))
@@ -202,12 +230,17 @@ def _liquid(v):
     #   data-vm-basarili   : markup 5 (h1 - lead - e-posta satiri - info blogu - takip linki) + CSS 1
     #   data-vm-bekliyor   : markup 4 (h1 - lead - referans satiri - WhatsApp) + CSS 4
     #   ikon isaretleri    : markup 1'er, CSS 1 ve 2
-    for isaret, bekle in (('data-vm-basarili', 6), ('data-vm-bekliyor', 8),
-                          ('data-vm-ikon-basarili', 2), ('data-vm-ikon-bekliyor', 3)):
+    # +1'ler erken <style> blogundan (bulgu 3): orada hem [data-vm-bekliyor]
+    # hem svg[data-vm-ikon-bekliyor] bir kez daha geciyor.
+    for isaret, bekle in (('data-vm-basarili', 6), ('data-vm-bekliyor', 9),
+                          ('data-vm-ikon-basarili', 2), ('data-vm-ikon-bekliyor', 4)):
         assert say(s, isaret) == bekle, 'DUR: %s sayisi %d (beklenen %d)' % (isaret, say(s, isaret), bekle)
     assert say(s, '<h1') == 2 and say(s, '</h1>') == 2, 'DUR: h1 sayisi'
     # HER yeni secici markup'ta KARSILIK bulmali -- olu kural birakilmaz.
-    govde = s[:s.index('<style>')]
+    # Govde = ERKEN <style> ile ASIL stil blogu ARASI. (Erken blok bulgu 3'te
+    # markup'tan ONCE'ye alindigi icin `s.index('<style>')` artik govdeyi bos
+    # birakiyordu; iki ucu da acikca sinirliyoruz.)
+    govde = s[s.index('</style>') + len('</style>'):s.rindex('<style>')]
     for sec, etiket in (('h1[data-vm-bekliyor]', '<h1 data-vm-bekliyor>'),
                         ('p[data-vm-bekliyor]', 'class="via-success__lead" data-vm-bekliyor'),
                         ('div[data-vm-bekliyor]', 'via-success__row--muted" data-vm-bekliyor'),
