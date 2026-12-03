@@ -21,6 +21,7 @@ import { getStore, type StorefrontOrderBody } from '@/lib/store';
 import { createNativeCardPendingOrder } from '@/lib/store/native-create-order';
 import { trustedDiscountDetailed } from '@/lib/shopify/discount-resolve';
 import { taslakKaynakAlanlari } from '@/lib/kaynak/kaynak-izi';
+import { shopifyTaslakAc, TASLAK_ACILAMADI } from '@/lib/odeme/taslak-ac';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -82,10 +83,19 @@ function invoiceNote(b: PaytrInitBody): string {
   return lines.join('\n');
 }
 
-/** Shopify "open" draft order (PayTR ödemesi öncesi). Hata → null (ödeme yine devam, manuel açılabilir). */
+/**
+ * Shopify "open" draft order (PayTR ödemesi öncesi).
+ *
+ * ⚠️ ESKİ SÖZLEŞME DEĞİŞTİ (#996135): «Hata → null (ödeme yine devam, manuel açılabilir)»
+ * yorumu gerçekte olanı anlatmıyordu — taslak açılmadığında `merchant_oid` `vm0t…` oluyor,
+ * ödeme ALINIYOR ve callback siparişi bulamıyor; «manuel açılabilir» bir şey kalmıyordu
+ * (29 Kas 2026, 490,00 TL). Artık `null` → ÇAĞIRAN ÖDEMEYİ BAŞLATMAZ (9.1).
+ *
+ * İstek ORTAK kapıdan geçer (`lib/odeme/taslak-ac.ts`): sınıflandırılmış hata, SINIRLI
+ * tekrar, kişisel verisiz log. GÖVDE ve BAŞARI YOLU DEĞİŞMEDİ.
+ */
 async function createDraftOrder(b: PaytrInitBody): Promise<number | null> {
-  const token = env.SHOPIFY_ADMIN_ACCESS_TOKEN;
-  if (!token) return null;
+  // Jeton kapısı ORTAK kapıda (orada sınıflandırılır ve loglanır).
   const phone = normalizeTrPhone(b.phone) ?? '';
   // Adres TEK yerden kurulur (lib/shopify/adres.ts): il adı/kodu normalleşir, posta kodu
   // seçilen ile uymuyorsa BOŞ gider — Shopify ili posta kodundan yeniden yazıyordu (#1164/#1169).
@@ -123,17 +133,7 @@ async function createDraftOrder(b: PaytrInitBody): Promise<number | null> {
     },
   };
   try {
-    const resp = await fetch(
-      `https://${env.SHOPIFY_STORE_DOMAIN}/admin/api/${env.SHOPIFY_API_VERSION}/draft_orders.json`,
-      {
-        method: 'POST',
-        headers: { 'X-Shopify-Access-Token': token, 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      },
-    );
-    if (!resp.ok) return null;
-    const j = (await resp.json()) as { draft_order?: { id: number } };
-    const _did = j.draft_order?.id ?? null;
+    const _did = (await shopifyTaslakAc('paytr', payload)).draftId;
     if (_did && b.customer_id) {
       if (b.saved_address !== '1') { // kayıtlı adres seçildiyse tekrar kaydetme (duplicate önlemi)
         await upsertCustomerAddress({
@@ -236,10 +236,28 @@ export async function POST(req: NextRequest) {
   await ensureTrCustomer(body.customer_email || body.email);
 
   // STORE_BACKEND='native' → RDS pending native order (numerik ref); aksi → Shopify draft (değişmez)
-  const draftId =
-    (await getStore()).backend === 'native'
-      ? await createNativeCardPendingOrder(body as unknown as StorefrontOrderBody)
-      : await createDraftOrder(body);
+  const yerliDepo = (await getStore()).backend === 'native';
+  const draftId = yerliDepo
+    ? await createNativeCardPendingOrder(body as unknown as StorefrontOrderBody)
+    : await createDraftOrder(body);
+
+  // ⛔ 9.1 — TASLAK YOKSA ÖDEME BAŞLAMAZ (#996135).
+  // Eskiden `buildMerchantOid(null, …)` → `vm0t…` ve PayTR jetonu yine alınıyordu:
+  // müşteri iframe'de kartını giriyor, para çekiliyor, callback `parseDraftIdFromOid`
+  // ile `'0'`ı null sayıp tek satır log bırakıyor (`paytr/callback:94`) ve
+  // `merchant_ok_url` yüzünden müşteri «Siparişiniz Alındı» görüyordu.
+  // Artık PayTR'a jeton isteği HİÇ gitmiyor; iframe açılmıyor, PARA ÇEKİLMİYOR.
+  //
+  // Yerli depo yolunda TEKRAR YOK (bkz. lib/odeme/taslak-ac.ts başlığı).
+  if (draftId == null) {
+    console.error('[paytr/initialize] taslak açılamadı — ÖDEME BAŞLATILMADI, para çekilmedi', {
+      depo: yerliDepo ? 'native' : 'shopify',
+      kalemSayisi: body.line_items.length,
+      paymentAmountKurus,
+    });
+    return NextResponse.json({ ok: false, ...TASLAK_ACILAMADI }, { status: 422, headers });
+  }
+
   const merchantOid = buildMerchantOid(draftId, Date.now().toString(36));
 
   const result = await getPaytrToken({

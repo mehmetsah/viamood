@@ -22,6 +22,7 @@ import { getStore } from '@/lib/store';
 import { completeNativeCardOrder } from '@/lib/store/native-create-order';
 import { taslakTamamlanincaIlDenetle } from '@/lib/shopify/adres-uyusmaz';
 import { istemciBilgisi, metaPurchaseArkaPlanda, taslaktanGirdi, type Istemci } from '@/lib/meta/capi-bagla';
+import { shopifyTaslakTamamMi } from '@/lib/odeme/taslak-ac';
 import {
   getToken,
   checkStatus,
@@ -223,26 +224,67 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   }
 
   // Ödeme kesin → siparişi tamamla (idempotent)
+  //
+  // #996135 · 9.5 — SONUCU ARTIK TAKİP EDİYORUZ. Eskiden `done` yalnız loglanıyor,
+  // akış her hâlükârda başarı sayfasına gidiyordu: para çekilmiş, sipariş yok,
+  // müşteri «Siparişiniz Alındı» görüyordu (29 Kas 2026, 490,00 TL).
   const draftId = parseDraftIdFromInvoiceId(invoiceId);
+  let siparisHazir = false;
   if (draftId) {
     try {
       if ((await getStore()).backend === 'native') {
-        await completeNativeCardOrder(draftId);
-        console.log('[halkode/callback] native sipariş tamamlandı', { invoiceId, draftId });
+        // Yerli depo zaten idempotent: sipariş `paid` ise `true` döner.
+        siparisHazir = await completeNativeCardOrder(draftId);
+        if (siparisHazir) console.log('[halkode/callback] native sipariş tamamlandı', { invoiceId, draftId });
+        else console.error('[halkode/callback] native tamamlama BAŞARISIZ', { invoiceId, draftId });
       } else {
-        const done = await completeDraftOrder(draftId, istemciBilgisi(req.headers));
-        if (done) console.log('[halkode/callback] Shopify draft complete', { invoiceId, draftId });
-        else console.error('[halkode/callback] draft complete BAŞARISIZ', { invoiceId, draftId });
+        siparisHazir = await completeDraftOrder(draftId, istemciBilgisi(req.headers));
+        if (siparisHazir) {
+          console.log('[halkode/callback] Shopify draft complete', { invoiceId, draftId });
+        } else {
+          // İKİNCİ GÖRÜŞ: taslak ZATEN tamamlanmış olabilir (sayfa yenilendi, callback
+          // iki kez geldi) — o hâlde sipariş VARDIR ve «bekliyor» demek gerçek bir
+          // satışı kaybettirirdi. Hata metnine değil taslağın kendisine bakılır.
+          siparisHazir = await shopifyTaslakTamamMi('halkode', draftId);
+          if (siparisHazir) {
+            console.warn('[halkode/callback] complete hata döndü ama taslak ZATEN tamamlanmış', {
+              invoiceId,
+              draftId,
+            });
+          } else {
+            console.error(
+              '[halkode/callback] ⛔ PARA ÇEKİLDİ ama SİPARİŞ OLUŞMADI — elle kurtarılmalı',
+              { invoiceId, draftId, cekilenKurus: apiKurus > 0 ? apiKurus : hashKurus },
+            );
+          }
+        }
       }
     } catch (e) {
-      console.error('[halkode/callback] tamamlama hatası', { invoiceId, draftId, e: String(e) });
+      siparisHazir = false;
+      console.error('[halkode/callback] ⛔ PARA ÇEKİLDİ ama tamamlama HATA verdi — elle kurtarılmalı', {
+        invoiceId,
+        draftId,
+        e: String(e).slice(0, 200),
+      });
     }
   } else {
-    console.error('[halkode/callback] ödeme başarılı ama draftId yok', { invoiceId });
+    // 9.1 sonrası bu dala GERÇEK ödeme düşemez (taslak yoksa 3D hiç başlamıyor).
+    // Deneme akışı kendi ucunu kullanır (`halkode/test-callback`), buraya gelmez.
+    // Yine de savunma: düşerse müşteriye «alındı» DENMEZ.
+    console.error('[halkode/callback] ⛔ ödeme başarılı ama draftId YOK — elle kurtarılmalı', {
+      invoiceId,
+      cekilenKurus: apiKurus > 0 ? apiKurus : hashKurus,
+    });
   }
 
   const q = new URLSearchParams({ ref: invoiceId });
-  if (draftId) q.set('order', draftId);
+  // ⛔ 9.5 — `order` YALNIZ sipariş gerçekten oluştuysa eklenir.
+  // Tema Meta Purchase'ı da GA4 purchase'ı da YALNIZ `order` varken atıyor
+  // (`via-order-success.liquid`: GA4 `:268`, Meta `:346`), yani bu tek satır
+  // «sipariş yokken ciro sinyali gitmesin» kuralının TAMAMINI sağlıyor.
+  // BAŞARI YOLU DEĞİŞMEDİ: sipariş oluştuğunda parametre bugünküyle aynı.
+  if (siparisHazir && draftId) q.set('order', draftId);
+  else q.set('durum', 'siparis-bekliyor');
   // #996130-A (madde 2): Meta Purchase ve GA4 purchase DEĞERİ bu iki parametreden
   // okunuyor (sections/via-order-success.liquid). Kart yolunda ikisi de GELMİYORDU:
   // tema tutarı sipariş özeti ucundan beklemek zorunda kalıyordu ve o zincir

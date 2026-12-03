@@ -15,6 +15,7 @@ import { getStore } from '@/lib/store';
 import { taslakTamamlanincaIlDenetle } from '@/lib/shopify/adres-uyusmaz';
 import { istemciBilgisi, metaPurchaseArkaPlanda, taslaktanGirdi, type Istemci } from '@/lib/meta/capi-bagla';
 import { completeNativeCardOrder } from '@/lib/store/native-create-order';
+import { shopifyTaslakTamamMi } from '@/lib/odeme/taslak-ac';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -89,19 +90,51 @@ export async function POST(req: NextRequest) {
 
     if (result.paymentStatus === 'SUCCESS') {
       // Pending order'ı complete et (native → RDS paid+komisyon; aksi → Shopify draft complete)
+      //
+      // #996135 · 9.5 — SONUÇ ARTIK TAKİP EDİLİYOR. Eskiden dönüş değeri hiç
+      // okunmuyordu (`:93-94`): complete başarısız olsa da müşteri «Siparişiniz
+      // Alındı» görüyor, Purchase atılıyor, ortada sipariş olmuyordu.
+      let siparisHazir = false;
       if (draftId) {
-        if ((await getStore()).backend === 'native') await completeNativeCardOrder(draftId);
-        else await completeDraftOrder(draftId, istemciBilgisi(req.headers));
+        try {
+          if ((await getStore()).backend === 'native') {
+            siparisHazir = await completeNativeCardOrder(draftId); // idempotent
+          } else {
+            siparisHazir = await completeDraftOrder(draftId, istemciBilgisi(req.headers));
+            if (!siparisHazir) {
+              // İKİNCİ GÖRÜŞ: taslak ZATEN tamamlanmış olabilir (İyzico callback'i iki
+              // kez gelebilir / sayfa yenilendi). O hâlde sipariş VARDIR.
+              siparisHazir = await shopifyTaslakTamamMi('iyzico', draftId);
+              if (siparisHazir) {
+                console.warn('[iyzico/callback] complete hata döndü ama taslak ZATEN tamamlanmış', { draftId });
+              }
+            }
+          }
+        } catch (e) {
+          siparisHazir = false;
+          console.error('[iyzico/callback] tamamlama HATA verdi', { draftId, e: String(e).slice(0, 200) });
+        }
+      }
+      if (!siparisHazir) {
+        console.error('[iyzico/callback] ⛔ PARA ÇEKİLDİ ama SİPARİŞ OLUŞMADI — elle kurtarılmalı', {
+          draftId: draftId || '(yok)',
+          paymentId: result.paymentId || '(yok)',
+          paidPrice: result.paidPrice ?? '(yok)',
+        });
       }
       // #996130-A (madde 2): başarı sayfasına `yontem=kart&total=…` eklenir — Meta
       // Purchase ve GA4 purchase değeri bu parametreden okunuyor. `paidPrice`
       // İyzico'nun TAHSİL ETTİĞİ toplam (kargo dahil — src/lib/iyzico/client.ts:256);
       // gelmezse `total` HİÇ eklenmez.
       const cekilen = Number(result.paidPrice ?? NaN);
+      // ⛔ 9.5 — `order` YALNIZ sipariş gerçekten oluştuysa eklenir. Tema hem Meta
+      // Purchase'ı hem GA4 purchase'ı YALNIZ `order` varken atıyor, yani bu kapı
+      // «sipariş yokken ciro sinyali gitmesin» kuralının tamamını sağlıyor.
+      // BAŞARI YOLU DEĞİŞMEDİ: sipariş oluştuğunda URL bugünküyle birebir aynı.
       const okUrl =
         `${STOREFRONT}/pages/siparis-alindi` +
         `?pid=${encodeURIComponent(result.paymentId || '')}` +
-        (draftId ? `&order=${encodeURIComponent(draftId)}` : '') +
+        (siparisHazir && draftId ? `&order=${encodeURIComponent(draftId)}` : '&durum=siparis-bekliyor') +
         `&yontem=kart` +
         (Number.isFinite(cekilen) && cekilen > 0 ? `&total=${cekilen.toFixed(2)}` : '');
       return redirectHtml(okUrl);

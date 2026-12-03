@@ -27,6 +27,7 @@ import { createNativeCardPendingOrder } from '@/lib/store/native-create-order';
 import { trustedDiscountDetailed } from '@/lib/shopify/discount-resolve';
 import { taslakKaynakAlanlari } from '@/lib/kaynak/kaynak-izi';
 import { kartDenetle } from '@/lib/halkode/kart-dogrula';
+import { shopifyTaslakAc, TASLAK_ACILAMADI } from '@/lib/odeme/taslak-ac';
 import {
   getToken,
   paySmart3D,
@@ -114,13 +115,16 @@ function invoiceNote(b: HalkodeInitBody): string {
 
 /**
  * Shopify "open" draft order (Halköde ödemesi öncesi).
- * NOT: paytr/initialize'daki createDraftOrder ile aynı şekli üretir. Ortak yardımcıya
- * çıkarmak DOĞRU olur; PayTR CANLI ödeme yolu olduğu için bu iş ayrı/riskli bir
- * refactor olarak bırakıldı (Halköde yayına alınırken birlikte yapılmalı).
+ *
+ * #996135: istek artık ORTAK kapıdan geçiyor (`lib/odeme/taslak-ac.ts`) — sınıflandırılmış
+ * hata, SINIRLI tekrar ve kişisel verisiz log oradan gelir. Üç route'taki üç kopya fetch
+ * böylece tek yere indi (açık yan bulgu #8). GÖVDE ve BAŞARI YOLU DEĞİŞMEDİ: aynı payload,
+ * aynı `draft_order.id`, aynı adres defteri yazımı.
+ * `null` dönerse ÇAĞIRAN ÖDEMEYİ BAŞLATMAZ (9.1) — eskiden 3D yine başlıyordu.
  */
 async function createDraftOrder(b: HalkodeInitBody, totalTl: number): Promise<number | null> {
-  const token = env.SHOPIFY_ADMIN_ACCESS_TOKEN;
-  if (!token) return null;
+  // Jeton kapısı ORTAK kapıya taşındı: burada kalsaydı eksik yapılandırma
+  // sınıflandırılmadan ve TEK SATIR LOG bırakmadan `null` dönerdi (9.3).
   const phone = normalizeTrPhone(b.phone) ?? '';
   // Adres TEK yerden kurulur (lib/shopify/adres.ts): il adı/kodu normalleşir, posta kodu
   // seçilen ile uymuyorsa BOŞ gider — Shopify ili posta kodundan yeniden yazıyordu (#1164/#1169).
@@ -153,17 +157,7 @@ async function createDraftOrder(b: HalkodeInitBody, totalTl: number): Promise<nu
     },
   };
   try {
-    const resp = await fetch(
-      `https://${env.SHOPIFY_STORE_DOMAIN}/admin/api/${env.SHOPIFY_API_VERSION}/draft_orders.json`,
-      {
-        method: 'POST',
-        headers: { 'X-Shopify-Access-Token': token, 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      },
-    );
-    if (!resp.ok) return null;
-    const j = (await resp.json()) as { draft_order?: { id?: number } };
-    const did = j.draft_order?.id ?? null;
+    const did = (await shopifyTaslakAc('halkode', payload)).draftId;
     // Tema sözleşmesi PayTR ile AYNI (21 Eyl 2026): giriş yapmış müşteri yeni adres
     // yazdıysa adres defterine eklenir; kayıtlı adres seçtiyse tekrar yazılmaz.
     if (did && b.customer_id && b.saved_address !== '1') {
@@ -338,10 +332,30 @@ export async function POST(req: NextRequest) {
 
   await ensureTrCustomer(body.customer_email || body.email);
 
-  const draftId =
-    (await getStore()).backend === 'native'
-      ? await createNativeCardPendingOrder(body as unknown as StorefrontOrderBody)
-      : await createDraftOrder(body, totalTl);
+  const yerliDepo = (await getStore()).backend === 'native';
+  const draftId = yerliDepo
+    ? await createNativeCardPendingOrder(body as unknown as StorefrontOrderBody)
+    : await createDraftOrder(body, totalTl);
+
+  // ⛔ 9.1 — TASLAK YOKSA ÖDEME BAŞLAMAZ (#996135).
+  // 29 Kas 2026'da (`vm0tmx21t1ud`) akış tam burada devam ediyordu: `buildInvoiceId(null, …)`
+  // → `vm0t…`, 3D başlıyor, 490,00 TL çekiliyor, callback siparişi bulamıyor ve müşteri
+  // «Siparişiniz Alındı» görüyordu. Artık Halköde'ye TEK BAYT gitmeden duruyoruz:
+  // token alınmaz, paySmart3D çağrılmaz, KART hiçbir yere iletilmez, PARA ÇEKİLMEZ.
+  //
+  // Yerli depo yolunda TEKRAR YOK: `createNativeCardPendingOrder` hatayı kendi içinde
+  // yutup null döndüğü için «yazıldı mı» ayırt edilemez; körlemesine tekrar İKİNCİ
+  // sipariş doğururdu. Shopify yolunun sınırlı tekrarı için bkz. lib/odeme/taslak-ac.ts.
+  if (draftId == null) {
+    console.error('[halkode/initialize] taslak açılamadı — ÖDEME BAŞLATILMADI, para çekilmedi', {
+      depo: yerliDepo ? 'native' : 'shopify',
+      kalemSayisi: body.line_items.length,
+      totalKurus,
+      taksit: body.installments_number ?? 1,
+    });
+    return NextResponse.json({ ok: false, ...TASLAK_ACILAMADI }, { status: 422, headers });
+  }
+
   const invoiceId = buildInvoiceId(draftId, Date.now().toString(36));
 
   const t = await getToken(ortam);

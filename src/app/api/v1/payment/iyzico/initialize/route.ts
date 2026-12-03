@@ -19,6 +19,7 @@ import { getStore, type StorefrontOrderBody } from '@/lib/store';
 import { createNativeCardPendingOrder } from '@/lib/store/native-create-order';
 import { trustedDiscountDetailed } from '@/lib/shopify/discount-resolve';
 import { taslakKaynakAlanlari } from '@/lib/kaynak/kaynak-izi';
+import { shopifyTaslakAc, TASLAK_ACILAMADI } from '@/lib/odeme/taslak-ac';
 
 interface DraftOrderResp {
   draft_order?: { id: number; invoice_url?: string };
@@ -27,10 +28,20 @@ interface DraftOrderResp {
 /**
  * İyzico ödemesi öncesi Shopify'da "open" draft order yaratır.
  * Ödeme başarılı olunca callback bu draft'ı complete eder (sipariş = ödendi).
- * Hata olursa null döner — ödeme yine de devam eder (draft sonradan manuel açılabilir).
+ *
+ * ⚠️ ESKİ SÖZLEŞME DEĞİŞTİ (#996135): «null döner — ödeme yine de devam eder (draft
+ * sonradan manuel açılabilir)» gerçekte olanı anlatmıyordu. Taslak açılmayınca
+ * callback URL'ine `?draft=` HİÇ eklenmiyor, `iyzico/callback:92` `if (draftId)`
+ * yüzünden complete denenmiyor ve müşteri yine başarı sayfasını görüyordu
+ * (29 Kas 2026 vakasının Halköde'deki kardeşi). Artık `null` → ÖDEME BAŞLAMAZ (9.1).
+ *
+ * 🔴 İKİNCİ DÜZELTME — `_lastDraftError` MODÜL KAPSAMINDAYDI: Node tek süreçte
+ * eşzamanlı istekleri işlediği için A müşterisinin Shopify hata metni B müşterisinin
+ * yanıtındaki `draft_error` alanına düşebiliyordu (kişisel veri sızıntısı + yanlış
+ * teşhis). Hata artık İSTEK-YEREL olarak döndürülür.
  */
-let _lastDraftError = '';
-async function createDraftOrder(body: InitBody): Promise<number | null> {
+async function createDraftOrder(body: InitBody): Promise<{ id: number | null; hata: string }> {
+  let hata = '';
   try {
     const phone = normalizeTrPhone(body.phone) ?? '';
     // Adres TEK yerden kurulur (lib/shopify/adres.ts): il adı/kodu normalleşir, posta kodu
@@ -81,26 +92,17 @@ async function createDraftOrder(body: InitBody): Promise<number | null> {
           : {}),
       },
     };
-    // Direct fetch + env token (shopifyRest retry body-reuse bug'ını bypass eder)
-    const token = env.SHOPIFY_ADMIN_ACCESS_TOKEN;
-    if (!token) {
-      _lastDraftError = 'SHOPIFY_ADMIN_ACCESS_TOKEN yok';
-      return null;
+    // İstek ORTAK kapıdan geçer (`lib/odeme/taslak-ac.ts`): sınıflandırılmış hata,
+    // SINIRLI tekrar, kişisel verisiz log. Jeton kapısı da orada.
+    const sonuc = await shopifyTaslakAc('iyzico', payload);
+    const _did = sonuc.draftId;
+    if (_did == null) {
+      // Yalnız SINIF adı taşınır (ör. 'sunucu', 'zaman-asimi') — Shopify gövdesi DEĞİL.
+      // Gövde yalnız sunucu günlüğünde, `metinSuz`den geçmiş hâlde durur; istemciye
+      // hiç gitmez (eski `draft_error` alanı yanıttan tamamen kaldırıldı).
+      hata = sonuc.sinif;
+      return { id: null, hata };
     }
-    const resp = await fetch(
-      `https://${env.SHOPIFY_STORE_DOMAIN}/admin/api/${env.SHOPIFY_API_VERSION}/draft_orders.json`,
-      {
-        method: 'POST',
-        headers: { 'X-Shopify-Access-Token': token, 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      },
-    );
-    if (!resp.ok) {
-      _lastDraftError = `HTTP ${resp.status}: ${(await resp.text()).slice(0, 200)}`;
-      return null;
-    }
-    const res = (await resp.json()) as DraftOrderResp;
-    const _did = res.draft_order?.id ?? null;
     if (_did && body.customer_id) {
       if (body.saved_address !== '1') { // kayıtlı adres seçildiyse tekrar kaydetme (duplicate önlemi)
         await upsertCustomerAddress({
@@ -116,10 +118,13 @@ async function createDraftOrder(body: InitBody): Promise<number | null> {
         });
       }
     }
-    return _did;
+    return { id: _did, hata };
   } catch (e) {
-    _lastDraftError = e instanceof Error ? e.message : String(e);
-    return null;
+    // Buraya yalnız adres defteri yazımı patlarsa düşülür (taslak isteği kendi
+    // hatasını yutar). Taslak AÇILMIŞ olabilir; id'yi kaybetmemek için ayrı dal yok —
+    // eski davranış korunur ve hata sınıfı 'adres-yazimi' olarak işaretlenir.
+    hata = e instanceof Error ? e.message.slice(0, 120) : 'adres-yazimi';
+    return { id: null, hata };
   }
 }
 
@@ -296,16 +301,38 @@ export async function POST(req: NextRequest) {
   // Ödeme öncesi pending order yarat. Ödeme başarılı → callback complete eder → sipariş.
   // STORE_BACKEND='native' → RDS pending native order; aksi halde Shopify draft (değişmez).
   // body.draft_order_id varsa onu kullan (idempotent), yoksa yeni yarat.
-  const draftOrderId =
-    body.draft_order_id ??
-    ((await getStore()).backend === 'native'
-      ? await createNativeCardPendingOrder(body as unknown as StorefrontOrderBody)
-      : await createDraftOrder(body));
+  const yerliDepo = (await getStore()).backend === 'native';
+  let taslakHatasi = '';
+  let draftOrderId: number | null = body.draft_order_id ?? null;
+  if (draftOrderId == null) {
+    if (yerliDepo) {
+      draftOrderId = await createNativeCardPendingOrder(body as unknown as StorefrontOrderBody);
+    } else {
+      const t = await createDraftOrder(body);
+      draftOrderId = t.id;
+      taslakHatasi = t.hata;
+    }
+  }
+
+  // ⛔ 9.1 — TASLAK YOKSA ÖDEME BAŞLAMAZ (#996135).
+  // Eskiden `callbackUrl`e `?draft=` eklenmiyor, İyzico formu yine açılıyor, para
+  // çekiliyor ve `iyzico/callback:92` `if (draftId)` yüzünden complete HİÇ denenmeden
+  // müşteri başarı sayfasına gidiyordu. Artık İyzico'ya checkout formu isteği
+  // GİTMİYOR; form açılmıyor, PARA ÇEKİLMİYOR.
+  //
+  // Yerli depo yolunda TEKRAR YOK (bkz. lib/odeme/taslak-ac.ts başlığı).
+  if (draftOrderId == null) {
+    console.error('[iyzico/initialize] taslak açılamadı — ÖDEME BAŞLATILMADI, para çekilmedi', {
+      depo: yerliDepo ? 'native' : 'shopify',
+      kalemSayisi: body.line_items.length,
+      sinif: taslakHatasi || '(bilinmiyor)',
+    });
+    return NextResponse.json({ ok: false, ...TASLAK_ACILAMADI }, { status: 422, headers });
+  }
 
   // Callback URL — draft_order_id'yi query'de taşı
   const callbackUrl =
-    `${env.IYZICO_CALLBACK_BASE}/api/v1/payment/iyzico/callback` +
-    (draftOrderId ? `?draft=${draftOrderId}` : '');
+    `${env.IYZICO_CALLBACK_BASE}/api/v1/payment/iyzico/callback` + `?draft=${draftOrderId}`;
 
   const addr = {
     contactName: `${body.first_name} ${body.last_name}`,
@@ -346,7 +373,6 @@ export async function POST(req: NextRequest) {
         paymentPageUrl: result.paymentPageUrl,
         conversationId,
         draft_order_id: draftOrderId,
-        draft_error: _lastDraftError || undefined,
       },
       { status: 200, headers },
     );
