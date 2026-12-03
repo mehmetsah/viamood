@@ -486,6 +486,20 @@ describe('C · TEMA — bağımsız incelemenin bulduğu iki kusur kapandı', ()
     expect(h1, 'başlık «hazırlanıyor» diyor ama gövde «tamamlanamadı» diyor').not.toContain('hazırlanıyor');
     expect(h1).toContain('tamamlanamadı');
   });
+
+  it('bekleyen metin, OLMAYAN bir isi vaat ETMIYOR (uyari e-postasi 9B)', () => {
+    const s = oku('tema-yamalari/996135-siparis-bekliyor/SONRASI/sections__via-order-success.liquid');
+    const i = s.indexOf('class="via-success__lead" data-vm-bekliyor');
+    const lead = s.slice(i, s.indexOf('</p>', i));
+    // 9B'ye kadar info@viamood.com uyarisi YOK -> «ekibimiz bilgilendirildi» yanlis bilgi olurdu.
+    for (const t2 of ['bilgilendirild', 'ekibimiz', 'elle oluştur']) {
+      expect(lead, `bekleyen metin olmayan bir isi vaat ediyor: ${t2}`).not.toContain(t2);
+    }
+    // Yerine musteriye ne yapacagi soyleniyor.
+    expect(lead).toContain('WhatsApp');
+    expect(lead).toContain('ödeme referans');
+    expect(lead, 'çift ödeme uyarısı düşmüş').toContain('Tekrar ödeme yapmayın');
+  });
 });
 
 describe('C · TEMA SÖZLEŞMESİ — Purchase yalnız `order` ile atılıyor', () => {

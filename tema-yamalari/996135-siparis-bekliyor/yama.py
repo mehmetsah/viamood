@@ -87,7 +87,7 @@ YENI.append("""{%- comment -%}
   <h1 data-vm-basarili>{{ section.settings.title | default: 'Siparişiniz Alındı!' }}</h1>
   <h1 data-vm-bekliyor>Ödemeniz alındı — sipariş kaydınız tamamlanamadı</h1>
   <p class="via-success__lead" data-vm-basarili>{{ section.settings.subtitle | default: 'Teşekkür ederiz — ödemeniz başarıyla tamamlandı, siparişiniz hazırlanıyor.' }}</p>
-  <p class="via-success__lead" data-vm-bekliyor>Ödemeniz bankadan başarıyla alındı. Sipariş kaydınız teknik bir aksaklık yüzünden tamamlanamadı; ekibimiz bilgilendirildi ve siparişinizi elle oluşturacak. <strong>Tekrar ödeme yapmayın.</strong></p>
+  <p class="via-success__lead" data-vm-bekliyor>Ödemeniz bankadan başarıyla alındı. Sipariş kaydınız teknik bir aksaklık yüzünden tamamlanamadı. Lütfen aşağıdaki ödeme referansıyla WhatsApp'tan bize yazın, siparişinizi hemen oluşturalım. <strong>Tekrar ödeme yapmayın.</strong></p>
 """)
 
 # ② «Sipariş onayı e-postanıza gönderildi» — bu dalda YANLIŞ (sipariş yok, e-posta yok).
@@ -222,6 +222,17 @@ def _liquid(v):
     b = s[h1:s.index('</h1>', h1)]
     assert 'hazırlanıyor' not in b, 'DUR: bekleyen baslik govdeyle celisiyor'
     assert 'tamamlanamadı' in b, 'DUR: bekleyen baslik durumu soylemiyor'
+
+    # 9.5 METIN KARARI (Yunus, 4 Ara): uyari e-postasi 9B'ye kadar YOK -> sayfa
+    # «ekibimiz bilgilendirildi» DEMEZ (yanlis bilgi olurdu). Yerine musteriye
+    # ne yapacagi soylenir. 9B'de e-posta canliya cikinca cumle geri eklenecek.
+    li = s.index('class="via-success__lead" data-vm-bekliyor')
+    lead = s[li:s.index('</p>', li)]
+    for t in ('bilgilendirild', 'elle oluştur', 'ekibimiz'):
+        assert t not in lead, 'DUR: bekleyen metin olmayan bir isi vaat ediyor: ' + t
+    assert 'WhatsApp' in lead, 'DUR: bekleyen metin musteriye ne yapacagini soylemiyor'
+    assert 'ödeme referans' in lead, 'DUR: bekleyen metin referansi istemiyor'
+    assert 'Tekrar ödeme yapmayın' in lead, 'DUR: cift odeme uyarisi dusmus'
 
     # Sayimlar.
     def say(metin, p):

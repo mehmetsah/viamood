@@ -78,7 +78,7 @@ Her satır **390 ve 1280 px**'te, **önizleme ve canlı** temada ayrı ölçüld
 | `data-vm-odeme-durum` | **`bekliyor`** |
 | «Siparişiniz Alındı» ifadesi | sayfada **hiç yok** |
 | Görünen tek `h1` | `Ödemeniz alındı — sipariş kaydınız tamamlanamadı` |
-| Açıklama | «…ekibimiz bilgilendirildi ve siparişinizi elle oluşturacak. **Tekrar ödeme yapmayın.**» |
+| Açıklama | «…tamamlanamadı. Lütfen aşağıdaki ödeme referansıyla WhatsApp'tan bize yazın, siparişinizi hemen oluşturalım. **Tekrar ödeme yapmayın.**» |
 | Yanlış kargo sözü · e-posta sözü · takip bağlantısı | **yok / gizli** |
 | Ödeme referansı (`vm…`) | **görünür** + «bu numarayı iletin» uyarısı + WhatsApp |
 | İkon | saat ikonu; kutunun zemini başarı hâlinden **farklı** (tek bakışta «tamam» ile karışmaz) |
@@ -93,6 +93,30 @@ Her satır **390 ve 1280 px**'te, **önizleme ve canlı** temada ayrı ölçüld
 |---|---|---|
 | **3** | `[data-vm-bekliyor]{display:none}` markup'tan **~70 satır SONRA** geliyordu. Ayrıştırıcı oraya varmadan, ödemesi **BAŞARILI** bir müşteri «tamamlanamadı / **Tekrar ödeme yapmayın**» metnini bir kare görebilirdi — yani «başarı yolu bayt bayt aynı» kuralı delinmişti | Gizleme kuralı, markup'tan **ÖNCE**, erken betiğin hemen yanına ayrı bir `<style>` olarak kondu. `yama.py` artık `<style>`'ın `<h1 data-vm-bekliyor>`'dan önce geldiğini ve o blokta **hiçbir görünüm kuralı olmadığını** kapıyla sınıyor |
 | **11** | Bekleyen başlık «siparişiniz **hazırlanıyor**» diyordu — iki satır altındaki gövde «sipariş kaydınız **tamamlanamadı**» derken. 29 Kas şikâyeti tam olarak «siparişim var sanmıştım»dı | Başlık **«Ödemeniz alındı — sipariş kaydınız tamamlanamadı»** oldu. `yama.py` başlıkta «hazırlanıyor» geçmesini **yasaklıyor** |
+
+## Metin düzeltmesi — 4 Ara (Yunus)
+
+Önceki metin «**ekibimiz bilgilendirildi** ve siparişinizi elle oluşturacak» diyordu.
+Uyarı e-postası (`info@viamood.com`) **9B'de** gelecek; bugün ekibe giden hiçbir bildirim
+**yok** — yani cümle **yanlış bilgiydi**. Yerine müşteriye ne yapacağı söyleniyor:
+
+> Lütfen aşağıdaki ödeme referansıyla WhatsApp'tan bize yazın, siparişinizi hemen
+> oluşturalım. **Tekrar ödeme yapmayın.**
+
+Sayfada zaten **WhatsApp bağlantısı** (`wa.me`, tema ayarından) ve **ödeme referansı**
+satırı vardı — metin artık ikisini de işaret ediyor. Yeni kapılar: `yama.py` bekleyen
+metinde `bilgilendirild` / `ekibimiz` / `elle oluştur` geçmesini **yasaklıyor**, `WhatsApp`
++ `ödeme referans` + `Tekrar ödeme yapmayın` geçmesini **şart koşuyor**; aynı kapı
+`tests/996135-odeme-taslaksiz.test.ts`'te ve ölçüm betiğinde de var.
+
+**9B'de** e-posta canlıya çıkınca cümle geri eklenecek (plana not düşüldü).
+
+| | |
+|---|---|
+| `SONRASI` md5 | `487af937…` → **`bd0112e72965cd2d761051ac91d9797e`** (25 555 B, CR 0) |
+| Önizleme | **198470271108** — `SIFIRLA=1` ile önce canlı tabanına (`c9893682…`) eşitlendi, sonra yeni yama basıldı |
+| Ölçüm | **112/112** (önceki 108 + 4 yeni kapı) |
+| Çivi | **104/104** (üç test dosyası) |
 
 ## Önizleme adresleri
 
