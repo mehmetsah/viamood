@@ -1,17 +1,47 @@
 # 996135 — sipariş bekliyor sonuç sayfası · BASIM KANITI
 
-**Durum: 🟡 ÖNİZLEMEDE — canlıya BASILMADI.** Yunus'un ayrı «canlıya bas» onayı gerekir.
+**Durum: 🟢 CANLIDA** — 4 Ara 2026, Yunus'un «canlıya bas» onayıyla basıldı.
+
+> ⚠ **SIRA:** tema ÖNCE canlıya çıktı, sunucu SONRA. Sunucu önce gitseydi
+> `durum=siparis-bekliyor` parametresini **tanımayan** canlı tema yine «Siparişiniz
+> Alındı!» gösterirdi — 29 Kas'ın birebir aynısı. Ters yönde risk yok: parametre
+> henüz hiç gelmediği için yama canlıda **atıl** duruyor.
 
 | | |
 |---|---|
 | İş | MADDE 9 · 9.5'in tema kısmı (#996135) |
 | Dosya | `sections/via-order-success.liquid` — **tek dosya** |
-| ÖNCESİ | `c98936824eb775eba73f6f8183feeafa` · 21 248 B · CR 0 (= 996130 SONRASI, bugünkü canlı) |
-| SONRASI | `487af937c36869efadc144be3992f8c1` · 25 513 B · CR 0 |
+| ÖNCESİ | `c98936824eb775eba73f6f8183feeafa` · 21 248 B · CR 0 (= 996130 SONRASI, basimdan onceki canlı) |
+| SONRASI | `bd0112e72965cd2d761051ac91d9797e` · 25 555 B · CR 0 |
 | KURU | ✅ `ON-KAPI OK` · canlı tema 195348856964 = ÖNCESİ · **PUT yok** |
-| ÖNİZLEME | ✅ **198470271108** · `PUT 200` · `GET-BACK OK` |
-| Ölçüm | **108/108** (390 + 1280 px × başarılı/bekleyen × önizleme/canlı) |
-| Kareler | `C:/Projeler/viamood-notlar/996135-ekran-ONIZLEME/` + ham `olcum.json` |
+| ÖNİZLEME | ✅ **198470271108** · `PUT 200` · `GET-BACK OK` · ölçüm **112/112** |
+| **CANLI** | ✅ **195348856964** · `PUT 200` · `GET-BACK OK` · bağımsız taze GET: `bd0112e7…` (`ZATEN-BASILI`) |
+| **Canlıda ölçüm** | **98/98** · `996135-ekran-CANLI/olcum-CANLI.mjs` |
+| Kareler | `C:/Projeler/viamood-notlar/996135-ekran-CANLI/` (basim sonrasi) + `…-ONIZLEME/` + ham `olcum.json` |
+
+## Canlıda ölçüm — 98/98 (4 Ara)
+
+Negatif kontrol **basımdan önceki canlının kendisi**: `996135-ekran-CANLI/basim-oncesi.json`,
+aynı ölçüm betiğinin basimdan ÖNCE kaydettiği canlı satırları.
+
+| Kapı | Sonuç |
+|---|---|
+| Başarı yolu (`order=…`) | görünen `h1`, kargo sözü, e-posta sözü, takip linki, ikon kutusu, referans satırı — **basımdan öncekiyle birebir** |
+| Başarı yolunda `data-vm-odeme-durum` | **yazılmıyor** → hiçbir yeni kural çalışmıyor |
+| Başarı yolunda bekleyen parçalar | h1 · lead · ikon · referans satırı · WhatsApp — hepsi `display:none` |
+| Gizleme kuralı markuptan **önce** | ✅ dört ölçümde de (FOUC kapısı) |
+| Bekleyen yol: basımdan **önce** canlı | «**Siparişiniz Alındı!**» gösteriyordu ⟵ negatif kanıt |
+| Bekleyen yol: basımdan **sonra** | işaret `bekliyor` · «Siparişiniz Alındı» **hiç yok** · tek `h1` = «Ödemeniz alındı — sipariş kaydınız tamamlanamadı» |
+| Bekleyen yol: metin | «Tekrar ödeme yapmayın» **var** · `bilgilendirild`/`ekibimiz`/`elle oluştur` **yok** · WhatsApp + ödeme referansı **var** |
+| Bekleyen yol: yanlış sözler | kargo sözü **yok** · e-posta sözü **yok** · takip linki **gizli** |
+| Bekleyen yol: Purchase | `order` parametresi **yok** · tema damgası **yok** · ağda `ev=Purchase` / `en=purchase` isteği **0** |
+| Yatay taşma · onay çerezi | 0 · yazılmadı (banda tıklanmadı) |
+
+> **Kapsam dürüstlüğü:** başarı yolunda Purchase'ın **atıldığı** bu otomatik tarayıcıda
+> pozitif gözlemlenemiyor (plandaki açık bulgu 4). O yüzden «Purchase atıldı» diye yeşil
+> bir kapı kurulmadı; ölçülen şey başarı yolunun **değişmediği** ve bekleyen yolda
+> Purchase'ın **girdisinin kesik** olduğu. Purchase damgaları sayfa açılmadan önce
+> kuruldu — ölçüm canlı temada sahte bir Purchase atmadı.
 
 ## Niçin
 
