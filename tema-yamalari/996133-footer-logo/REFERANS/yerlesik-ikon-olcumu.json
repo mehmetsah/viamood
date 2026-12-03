@@ -1,0 +1,32 @@
+[
+ {
+  "baslik": "Visa",
+  "viewBox": "0 0 38 24",
+  "rol": "img",
+  "sinif": null,
+  "en": "38",
+  "boy": "24",
+  "uzunluk": 3212,
+  "bas": "<svg xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" viewBox=\"0 0 38 24\" width=\"38\" height=\"24\" fill=\"none\" aria-labelledby=\"pi-visa\"><title id=\"pi-visa"
+ },
+ {
+  "baslik": "Mastercard",
+  "viewBox": "0 0 38 24",
+  "rol": "img",
+  "sinif": null,
+  "en": "38",
+  "boy": "24",
+  "uzunluk": 1588,
+  "bas": "<svg xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" viewBox=\"0 0 38 24\" width=\"38\" height=\"24\" fill=\"none\" aria-labelledby=\"pi-master\"><title id=\"pi-ma"
+ },
+ {
+  "baslik": "TROY",
+  "viewBox": "0 0 38 24",
+  "rol": "img",
+  "sinif": null,
+  "en": "38",
+  "boy": "24",
+  "uzunluk": 1316,
+  "bas": "<svg xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" viewBox=\"0 0 38 24\" width=\"38\" height=\"24\" aria-labelledby=\"pi-troy\"><title id=\"pi-troy\">TROY</titl"
+ }
+]
