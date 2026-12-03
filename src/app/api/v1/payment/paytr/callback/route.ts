@@ -16,6 +16,7 @@ import { getStore } from '@/lib/store';
 import { taslakTamamlanincaIlDenetle } from '@/lib/shopify/adres-uyusmaz';
 import { metaPurchaseArkaPlanda, taslaktanGirdi } from '@/lib/meta/capi-bagla';
 import { completeNativeCardOrder } from '@/lib/store/native-create-order';
+import { shopifyTaslakTamamMi } from '@/lib/odeme/taslak-ac';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -74,24 +75,58 @@ export async function POST(req: NextRequest) {
   }
 
   // Hash geçerli → her durumda OK dön (PayTR retry döngüsü dursun).
+  //
+  // ⚠️ #996135 · 9.5 SINIRI — BU UÇ TARAYICIYI YÖNLENDİREMEZ.
+  // PayTR'da sonuç sayfasının adresi `merchant_ok_url` olarak INITIALIZE anında
+  // kurulur (`paytr/initialize:260-264`); burası sunucu-sunucu bildirimdir ve
+  // müşterinin gideceği yeri artık değiştiremez. Halköde ve İyzico'da eklenen
+  // `durum=siparis-bekliyor` kapısının PayTR karşılığı bu yüzden YOKTUR.
+  // 9.1 sayesinde `draftId` artık hiç null olamaz (taslak yoksa jeton bile
+  // alınmıyor); geriye kalan tek açık, complete'in başarısız olduğu durumdur ve
+  // onu madde 9.6'nın (9B) mutabakatı yakalar. Buradaki tek iyileştirme: hata
+  // ARTIK SESSİZ DEĞİL ve «zaten tamamlanmış» hâli yanlış alarm üretmiyor.
   if (status === 'success') {
     const draftId = parseDraftIdFromOid(merchantOid);
+    let siparisHazir = false;
     if (draftId) {
       try {
         // native → RDS paid+komisyon; aksi → Shopify draft complete (ikisi de idempotent)
         if ((await getStore()).backend === 'native') {
-          await completeNativeCardOrder(draftId);
-          console.log('[paytr/callback] native sipariş tamamlandı', { merchantOid, draftId });
+          siparisHazir = await completeNativeCardOrder(draftId);
+          if (siparisHazir) console.log('[paytr/callback] native sipariş tamamlandı', { merchantOid, draftId });
         } else {
-          const done = await completeDraftOrder(draftId);
-          if (done) console.log('[paytr/callback] Shopify draft complete', { merchantOid, draftId });
-          else console.error('[paytr/callback] draft complete BAŞARISIZ', { merchantOid, draftId });
+          siparisHazir = await completeDraftOrder(draftId);
+          if (siparisHazir) {
+            console.log('[paytr/callback] Shopify draft complete', { merchantOid, draftId });
+          } else {
+            // İKİNCİ GÖRÜŞ: PayTR bildirimi İKİ KEZ gelebilir (biz OK dönene kadar
+            // tekrar dener). İkinci çağrıda complete hata döner ama sipariş VARDIR.
+            siparisHazir = await shopifyTaslakTamamMi('paytr', draftId);
+            if (siparisHazir) {
+              console.warn('[paytr/callback] complete hata döndü ama taslak ZATEN tamamlanmış', {
+                merchantOid,
+                draftId,
+              });
+            }
+          }
         }
       } catch (e) {
-        console.error('[paytr/callback] tamamlama hatası', { merchantOid, draftId, e: String(e) });
+        siparisHazir = false;
+        console.error('[paytr/callback] tamamlama HATA verdi', {
+          merchantOid,
+          draftId,
+          e: String(e).slice(0, 200),
+        });
       }
-    } else {
-      console.error('[paytr/callback] success ama draftId yok', { merchantOid });
+    }
+    if (!siparisHazir) {
+      // Müşteri yine başarı sayfasına gidecek (yukarıdaki sınır). Bu satır, madde 9.6
+      // mutabakatının ve elle kurtarmanın TEK dayanağıdır — sessiz kalmamalı.
+      console.error('[paytr/callback] ⛔ PARA ÇEKİLDİ ama SİPARİŞ OLUŞMADI — elle kurtarılmalı', {
+        merchantOid,
+        draftId: draftId || '(yok)',
+        totalAmount,
+      });
     }
   } else {
     console.log('[paytr/callback] status!=success', { merchantOid, status });

@@ -17,6 +17,12 @@
  *
  * PayTR niçin initialize'da: PayTR callback'i sunucu-sunucu bildirimdir ve tarayıcıyı
  * yönlendirmez; başarı URL'i `merchant_ok_url` olarak initialize'da kurulur.
+ *
+ * 🔄 #996135 (3 Ara 2026) — SÖZLEŞME GENİŞLEDİ, DARALMADI: Halköde ve İyzico'nun
+ * başarı URL'ine `siparisHazir` koşulu eklendi (sipariş gerçekten oluştuysa `order`,
+ * aksi hâlde `durum=siparis-bekliyor`). Bu dosyanın ÖLÇTÜĞÜ ŞEY DEĞİŞMEDİ: sipariş
+ * oluştuğunda `ref/order/yontem/total` bugünküyle BİREBİR aynı kalmalı. Kum havuzuna
+ * yalnız yeni girdi eklendi; varsayılanı `true`, yani «başarı yolu».
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -29,7 +35,13 @@ const PAYTR = oku('src/app/api/v1/payment/paytr/initialize/route.ts');
 
 /* ───────────────── HALKÖDE ───────────────── */
 /** Kaynaktaki `q` kurulumunu gerçek değerlerle çalıştırıp sorgu dizesini döner. */
-function halkodeSorgu(invoiceId: string, draftId: string | null, apiKurus: number, hashKurus: number) {
+function halkodeSorgu(
+  invoiceId: string,
+  draftId: string | null,
+  apiKurus: number,
+  hashKurus: number,
+  siparisHazir = true,
+) {
   const m = HALKODE.match(
     /const q = new URLSearchParams\(\{ ref: invoiceId \}\);[\s\S]*?return redirect\(/,
   );
@@ -37,8 +49,8 @@ function halkodeSorgu(invoiceId: string, draftId: string | null, apiKurus: numbe
   const govde = m![0]
     .replace(/return redirect\($/, '')
     .concat('return q.toString();');
-  return new Function('invoiceId', 'draftId', 'apiKurus', 'hashKurus', govde)(
-    invoiceId, draftId, apiKurus, hashKurus,
+  return new Function('invoiceId', 'draftId', 'apiKurus', 'hashKurus', 'siparisHazir', govde)(
+    invoiceId, draftId, apiKurus, hashKurus, siparisHazir,
   ) as string;
 }
 
@@ -67,11 +79,27 @@ describe('#996130-A · halköde callback başarı URL\'i', () => {
     expect(new URLSearchParams(halkodeSorgu('x', '1', 1, 1)).get('total')).toBe('0.01');
   });
 
-  it('taslak yoksa order parametresi yok ama yontem/total yine var', () => {
-    const q = new URLSearchParams(halkodeSorgu('vm0tmx21t1ud', null, 49000, 49000));
+  it('sipariş oluşmadıysa order YOK + durum=siparis-bekliyor; yontem/total yine var', () => {
+    // 29 Kas vakası (`vm0tmx21t1ud`). #996135'ten SONRA bu dala GERÇEK ödeme düşemez
+    // (taslak yoksa 3D hiç başlamıyor), ama savunma kapısı ölçülmeye devam ediyor:
+    // `order` yoksa tema Meta Purchase'ı da GA4 purchase'ı da ATMAZ.
+    const q = new URLSearchParams(halkodeSorgu('vm0tmx21t1ud', null, 49000, 49000, false));
     expect(q.has('order')).toBe(false);
+    expect(q.get('durum')).toBe('siparis-bekliyor');
     expect(q.get('yontem')).toBe('kart');
     expect(q.get('total')).toBe('490.00');
+  });
+
+  it('#996135 · taslak VAR ama complete BAŞARISIZ → yine order yok, durum=bekliyor', () => {
+    const q = new URLSearchParams(halkodeSorgu('vm1318136643716tabc', '1318136643716', 49000, 49000, false));
+    expect(q.has('order'), 'sipariş yokken order gönderilirse sahte Purchase atılır').toBe(false);
+    expect(q.get('durum')).toBe('siparis-bekliyor');
+  });
+
+  it('#996135 · BAŞARI yolunda durum parametresi HİÇ eklenmez (bugünküyle birebir)', () => {
+    const q = new URLSearchParams(halkodeSorgu('vm1318136643716tmvrv6scb', '1318136643716', 95000, 95000));
+    expect(q.has('durum')).toBe(false);
+    expect([...q.keys()].sort()).toEqual(['order', 'ref', 'total', 'yontem']);
   });
 
   it('HATA yolları DEĞİŞMEDİ — failPage yalnız reason/ref taşır', () => {
@@ -87,12 +115,12 @@ describe('#996130-A · halköde callback başarı URL\'i', () => {
 });
 
 /* ───────────────── İYZİCO ───────────────── */
-function iyzicoUrl(paymentId: string, draftId: string, paidPrice?: string) {
+function iyzicoUrl(paymentId: string, draftId: string, paidPrice?: string, siparisHazir = true) {
   const m = IYZICO.match(/const cekilen = Number[\s\S]*?return redirectHtml\(okUrl\);/);
   expect(m, 'iyzico başarı URL kurulumu bulunamadı').toBeTruthy();
   const govde = m![0].replace('return redirectHtml(okUrl);', 'return okUrl;');
-  return new Function('STOREFRONT', 'result', 'draftId', govde)(
-    'https://viamood.com.tr', { paymentId, paidPrice }, draftId,
+  return new Function('STOREFRONT', 'result', 'draftId', 'siparisHazir', govde)(
+    'https://viamood.com.tr', { paymentId, paidPrice }, draftId, siparisHazir,
   ) as string;
 }
 
@@ -116,6 +144,19 @@ describe('#996130-A · iyzico callback başarı URL\'i', () => {
   it('ondalık iki haneye normalize edilir', () => {
     expect(new URL(iyzicoUrl('P1', '1', '297.5')).searchParams.get('total')).toBe('297.50');
     expect(new URL(iyzicoUrl('P1', '1', '1000')).searchParams.get('total')).toBe('1000.00');
+  });
+
+  it('#996135 · sipariş oluşmadıysa order YOK + durum=siparis-bekliyor', () => {
+    const q = new URL(iyzicoUrl('P123', '1318136643716', '950.00', false)).searchParams;
+    expect(q.has('order'), 'sipariş yokken order gönderilirse sahte Purchase atılır').toBe(false);
+    expect(q.get('durum')).toBe('siparis-bekliyor');
+    expect(q.get('total')).toBe('950.00');
+  });
+
+  it('#996135 · BAŞARI yolunda durum parametresi HİÇ eklenmez (bugünküyle birebir)', () => {
+    const q = new URL(iyzicoUrl('P123', '1318136643716', '950.00')).searchParams;
+    expect(q.has('durum')).toBe(false);
+    expect([...q.keys()].sort()).toEqual(['order', 'pid', 'total', 'yontem']);
   });
 
   it('BAŞARISIZ yol dokunulmadı — odeme-hata URL\'inde yontem/total yok', () => {
