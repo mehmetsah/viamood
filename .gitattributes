@@ -8,3 +8,19 @@
 tema-yamalari/**  text eol=lf
 tests/**          text eol=lf
 .gitattributes    text eol=lf
+
+# #996133 - ISTISNA: tema varligi olarak basilan IKILI dosyalar. Yukaridaki
+# "tema-yamalari/** text eol=lf" kurali bunlari METIN sanip satir sonlarini
+# donusturuyordu: via-pay-halkode.png commit edilirken PNG imzasindaki CR+LF
+# ciftindeki CR dustu, dosya 15167 -> 15166 bayta indi ve BOZULDU. (3 Ara"ta
+# yakalandi: commit oncesi git index blob md5"i diskteki dosyayla
+# karsilastirildi.) Bu dosyalarin md5"i Shopify"a giden baytlarin md5"idir;
+# tek bayt bile degisemez.
+tema-yamalari/**/*.png   binary
+tema-yamalari/**/*.jpg   binary
+tema-yamalari/**/*.jpeg  binary
+tema-yamalari/**/*.gif   binary
+tema-yamalari/**/*.webp  binary
+tema-yamalari/**/*.ico   binary
+tema-yamalari/**/*.woff  binary
+tema-yamalari/**/*.woff2 binary
