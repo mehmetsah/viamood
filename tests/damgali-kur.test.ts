@@ -20,9 +20,21 @@ function kos(betik: string, o: { damgaVar?: boolean; kuruCikis?: number; uygulaC
   const d = mkdtempSync(path.join(tmpdir(), 'damga-'));
   const damga = path.join(d, 'is.damga'), log = path.join(d, 'is.log'), iz = path.join(d, 'iz');
   if (o.damgaVar) writeFileSync(damga, 'eski');
-  const env = { ...process.env, DAMGA: damga, LOG: log,
-    KURU_KOMUT: `echo kuru >> ${iz}; exit ${o.kuruCikis ?? 0}`,
-    UYGULA_KOMUT: `echo uygula >> ${iz}; exit ${o.uygulaCikis ?? 0}` };
+  // ⚠ YOL KOMUT METNINE GOMULMEZ (#996135-T4). Windows'ta `path.join` `\` ayraci
+  // uretiyor; bu dizge tirnaksiz olarak bash komutuna gomuldugunde bash `\`'leri
+  // KACIS sayip yolu tek parcaya indiriyordu
+  // (C:\Users\Y\AppData\Local\Temp\damga-XXXX\iz -> C:UsersYAppDataLocalTempdamga-XXXXiz),
+  // MSYS `:`'yi U+F03A'ya ceviriyor ve `>>` dosyayi bash'in CALISMA DIZININDE
+  // aciyordu — o da kur.sh'larin `cd "$(dirname "$0")/.."`'i yuzunden DEPO KOKU.
+  // Olculen bedel: her kosuda 135 cop dosya (madde T'de 675 tanesi silindi) VE bu
+  // civi Windows'ta HICBIR SEY OLCMUYORDU (`izler` daima bos -> 27 betik x 3 iddia
+  // yanlis sebeple kirmizi). Cozum: yol ortam degiskeniyle gecer, ayrac
+  // normallestirilir, kullanim yerinde TIRNAKLANIR — `$IZ` genislemesinde bash
+  // kacis islemez, tirnak da bosluklu yolu korur. Linux/CI yolu degismedi.
+  const izB = iz.replace(/\\/g, '/');
+  const env = { ...process.env, DAMGA: damga, LOG: log, IZ: izB,
+    KURU_KOMUT: `echo kuru >> "$IZ"; exit ${o.kuruCikis ?? 0}`,
+    UYGULA_KOMUT: `echo uygula >> "$IZ"; exit ${o.uygulaCikis ?? 0}` };
   const cikis = (() => { try { execFileSync('bash', [path.join(KOK, 'scripts', betik)], { env, stdio: 'pipe' }); return 0; } catch (e: any) { return e.status as number; } })();
   const izler = existsSync(iz) ? readFileSync(iz, 'utf8').trim().split('\n') : [];
   return { cikis, izler, damgaVar: existsSync(damga), damga: existsSync(damga) ? readFileSync(damga, 'utf8') : '', log: existsSync(log) ? readFileSync(log, 'utf8') : '' };
