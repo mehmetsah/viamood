@@ -56,3 +56,15 @@ drizzle/meta/_journal.json.bak
 
 # Token-protected credentials pages (secret içerir — repo'da olmasın)
 public/access-*.html
+
+# python (tema-yamaları paketleri yerelde koşuyor)
+# ⚠ .gitattributes'ın "tema-yamalari/** text eol=lf" kuralı ikili .pyc'yi BOZAR
+#    (madde 5'teki PNG arızasının aynısı) — bu yüzden yoksayılması hijyenden fazlası.
+__pycache__/
+*.py[cod]
+
+# Windows'ta tests/damgali-kur.test.ts'in bash yol kaçışından doğan çöp:
+# `echo kuru >> C:\Users\…\Temp\damga-XXXX\iz` tırnaksız geçiyor, bash `\`'leri
+# kaçış sayıp yolu tek parçaya indiriyor ve dosyayı kur.sh'ların `cd ..`'si
+# yüzünden DEPO KÖKÜNDE açıyor → C<U+F03A>Users…AppDataLocalTempdamga-XXXXiz
+/*AppDataLocalTempdamga-*
