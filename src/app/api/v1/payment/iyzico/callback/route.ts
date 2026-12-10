@@ -16,6 +16,7 @@ import { taslakTamamlanincaIlDenetle } from '@/lib/shopify/adres-uyusmaz';
 import { istemciBilgisi, metaPurchaseArkaPlanda, taslaktanGirdi, type Istemci } from '@/lib/meta/capi-bagla';
 import { completeNativeCardOrder } from '@/lib/store/native-create-order';
 import { shopifyTaslakTamamMi } from '@/lib/odeme/taslak-ac';
+import { girisimCallbackSonuc, girisimYutuldu, tlKurus } from '@/lib/odeme/girisim';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -122,6 +123,21 @@ export async function POST(req: NextRequest) {
           paidPrice: result.paidPrice ?? '(yok)',
         });
       }
+      // 📝 9.4 (9B) — SONUÇ KAYDI, yönlendirmeden ÖNCE.
+      // ⚠ REFERANS YOK: İyzico callback'i `conversationId`'yi geri getirmiyor, bu
+      // yüzden satır JETONLA eşlenir (initialize'da `saglayici_token`'a yazıldı);
+      // jeton tutmazsa `(saglayici, draft_id)` ile EN YENİ satıra düşülür —
+      // `odeme_girisimleri_saglayici_draft_idx` indeksinin varlık sebebi bu.
+      // ⚠ TUTAR: `paidPrice` TL metni → `tlKurus` ile açık dönüşüm.
+      await girisimCallbackSonuc({
+        saglayici: 'iyzico',
+        token,
+        draftId: draftId || null,
+        odendi: true,
+        siparisVar: siparisHazir,
+        tahsilKurus: tlKurus(result.paidPrice),
+        sonHata: siparisHazir ? null : 'siparis-olusmadi',
+      }).catch(girisimYutuldu);
       // #996130-A (madde 2): başarı sayfasına `yontem=kart&total=…` eklenir — Meta
       // Purchase ve GA4 purchase değeri bu parametreden okunuyor. `paidPrice`
       // İyzico'nun TAHSİL ETTİĞİ toplam (kargo dahil — src/lib/iyzico/client.ts:256);
@@ -139,6 +155,14 @@ export async function POST(req: NextRequest) {
         (Number.isFinite(cekilen) && cekilen > 0 ? `&total=${cekilen.toFixed(2)}` : '');
       return redirectHtml(okUrl);
     }
+
+    // 📝 9.4 (9B) — İyzico ödemenin başarısız olduğunu bildirdi → satır kapanır.
+    // (`retrieveCheckoutForm` throw ederse aşağıdaki `catch`'e düşer ve satır
+    // BİLEREK yazılmaz: orada ödemenin olup olmadığı BİLİNMİYOR, mutabakat sorar.)
+    await girisimCallbackSonuc({
+      saglayici: 'iyzico', token, draftId: draftId || null,
+      odendi: false, siparisVar: false, sonHata: `iyzico:${result.paymentStatus}`,
+    }).catch(girisimYutuldu);
 
     // Ödeme başarısız
     return redirectHtml(

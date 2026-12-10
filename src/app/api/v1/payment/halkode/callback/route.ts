@@ -23,6 +23,7 @@ import { completeNativeCardOrder } from '@/lib/store/native-create-order';
 import { taslakTamamlanincaIlDenetle } from '@/lib/shopify/adres-uyusmaz';
 import { istemciBilgisi, metaPurchaseArkaPlanda, taslaktanGirdi, type Istemci } from '@/lib/meta/capi-bagla';
 import { shopifyTaslakTamamMi } from '@/lib/odeme/taslak-ac';
+import { girisimCallbackSonuc, girisimYutuldu, kurus } from '@/lib/odeme/girisim';
 import {
   getToken,
   checkStatus,
@@ -212,6 +213,41 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     // "bilinmeyen hata" gören müşteri ne yapacağını bilmiyor, biz de sonraki vakayı
     // koda göre bulamıyoruz (25 Eyl şikâyetinin kaynağı tam buydu).
     const reason = st.statusCode === HALKODE_STATUS.ORDER_OR_PAYMENT_FAILED ? 'declined' : `status_${st.statusCode}`;
+    // 📝 9.4 (9B) — ⚠ DÜZELTİLDİ 10 Ara, BAĞIMSIZ İNCELEME BULGUSU 3.
+    // Burası eskiden KOŞULSUZ `odendi:false` yazıyordu ve yorumu «sunucu-sunucu
+    // doğrulandı: ödeme olmamış» diyordu. DOĞRU DEĞİLDİ: bu dala `!st.ok` ile
+    // gelinir ve `st.ok` YALNIZ `status_code===100 && transaction_status==='completed'`
+    // iken true. `!st.ok`'un sebepleri arasında ödemeyle ilgisi olmayanlar var:
+    //   · `postJson` JSON ayrıştıramazsa `status_code:-1` üretiyor
+    //     (`halkode/client.ts:460-464`) → Halköde'nin HTML gövdeli 502/503'ü
+    //   · 30 INVALID_CREDENTIALS · 31 TRANSACTION_NOT_FOUND · 32 INVALID_INVOICE
+    //     · 68 HASH_MISMATCH  (hepsi pozitif kod)
+    //   · 100 + `transaction_status='pending'`
+    // Somut arıza: banka 3D'yi onaylar, PARA ÇEKİLİR, müşteri callback'e döner,
+    // tam o anda checkstatus 502 verir → satır «ödeme olmadı» diye KAPANIR,
+    // mutabakat `isNull(kapandi_at)` yüzünden ona bir daha BAKMAZ. Para gitti,
+    // sipariş yok, uyarı yok — 29 Kas vakasının aynısı, üstelik iz silinmiş olarak.
+    // Ayrıca tutarsızdı: mutabakat `statusCode<0`'ı bilerek `bilinmiyor` sayarken
+    // callback aynı durumda satırı kapatıyordu, yani callback daha saldırgandı.
+    // Artık KAPATMA yalnız BİLİNEN RET kanıtıyla; geri kalan her şeyde satır
+    // `form-acildi`'de açık kalır ve mutabakat sağlayıcıdan sorar.
+    const islemDurumu = String(
+      (st.data as Record<string, unknown> | undefined)?.transaction_status ?? '',
+    ).toLowerCase();
+    const bilinenRet =
+      st.statusCode === HALKODE_STATUS.ORDER_OR_PAYMENT_FAILED ||
+      ['failed', 'declined', 'cancelled', 'canceled', 'error', 'refused'].includes(islemDurumu);
+    if (bilinenRet) {
+      await girisimCallbackSonuc({
+        saglayici: 'halkode', referans: invoiceId, odendi: false, siparisVar: false,
+        sonHata: `halkode:${reason}`,
+      }).catch(girisimYutuldu);
+    } else {
+      // ⚠ KAPATMA YOK. Yalnız iz: satır açık kalır, mutabakat yargılar.
+      console.error('[halkode/callback] durum BELİRSİZ — satır KAPATILMADI, mutabakata bırakıldı', {
+        invoiceId, statusCode: st.statusCode, islemDurumu: islemDurumu || '(boş)',
+      });
+    }
     return failPage(reason, invoiceId);
   }
 
@@ -220,6 +256,14 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const apiKurus = Math.round(parseFloat(String(st.data.transaction_amount ?? st.data.product_price ?? '0')) * 100);
   if (Number.isFinite(hashKurus) && Number.isFinite(apiKurus) && apiKurus > 0 && hashKurus !== apiKurus) {
     console.error('[halkode/callback] TUTAR UYUŞMAZLIĞI — sipariş tamamlanmadı', { invoiceId, hashKurus, apiKurus });
+    // 📝 9.4 (9B) — EN KÖTÜ SINIF: checkstatus «ödendi» dedi (bu kapıya yalnız
+    // `st.ok` iken gelinir) ama tutar tutmadığı için sipariş TAMAMLANMADI.
+    // Yani para çekilmiş, sipariş yok → satır `tahsil-siparis-yok`, KAPANMAZ,
+    // mutabakat bunu uyarı listesine alır.
+    await girisimCallbackSonuc({
+      saglayici: 'halkode', referans: invoiceId, odendi: true, siparisVar: false,
+      tahsilKurus: kurus(apiKurus), sonHata: 'tutar-uyusmaz',
+    }).catch(girisimYutuldu);
     return failPage('amount_mismatch', invoiceId);
   }
 
@@ -276,6 +320,21 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       cekilenKurus: apiKurus > 0 ? apiKurus : hashKurus,
     });
   }
+
+  // 📝 9.4 (9B) — SONUÇ KAYDI, `siparisHazir` kararının YANINDA ve YÖNLENDİRMEDEN
+  // ÖNCE. ⚠ Aşağıdaki yönlendirme bloğuna (9A) TEK BAYT dokunulmadı: `q.set('order')`
+  // ve `durum=siparis-bekliyor` satırları bugünküyle birebir aynı.
+  // Buraya yalnız ödeme DOĞRULANMIŞKEN gelinir (`st.ok` kapısı yukarıda), bu yüzden
+  // `odendi: true`. `siparisVar` false ise satır KAPANMAZ → mutabakatın hedefi olur.
+  await girisimCallbackSonuc({
+    saglayici: 'halkode',
+    referans: invoiceId,
+    draftId,
+    odendi: true,
+    siparisVar: siparisHazir,
+    tahsilKurus: kurus(apiKurus > 0 ? apiKurus : hashKurus),
+    sonHata: siparisHazir ? null : 'siparis-olusmadi',
+  }).catch(girisimYutuldu);
 
   const q = new URLSearchParams({ ref: invoiceId });
   // ⛔ 9.5 — `order` YALNIZ sipariş gerçekten oluştuysa eklenir.

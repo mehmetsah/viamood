@@ -275,6 +275,13 @@ bash scripts/hesap-ssl.sh || echo "  (hesap-ssl adımı atlandı)"
 # origin/main'den çekip koşuyor (kanıt: push sonrası /api/health buildId eşitlendi).
 bash scripts/eposta-akis-kur.sh || echo "  (eposta-akis kurulum adımı atlandı)"
 
+# Ödeme mutabakatı kurulumu (#996135 · 9.6 / 9B) — AYNI KALIP: idempotent, best-effort.
+# ÜÇ ortam satırını (iki bayrak KAPALI + iç uyarı adresi) ve günlük crontab satırını
+# yoksa kurar, varsa DOKUNMAZ; sonunda kuru koşuyu log'a yazar. Ortam dosyasına
+# dokunmanın TEK yolu bu betiktir (Yunus, 10 Ara) — elle kalan iş yalnız bayrakları
+# 1 yapmak + pm2 restart.
+bash scripts/odeme-mutabakat-kur.sh || echo "  (odeme-mutabakat kurulum adımı atlandı)"
+
 # Onaylı tek seferlik içerik işleri (#994831 SSS ilk 20 · #994995 iç not temizliği) — AYNI KALIP:
 # damga varsa dokunmaz; yoksa KURU → (temizse) UYGULA → damga. Ayrıntı: scripts/_damgali-kur.sh.
 bash scripts/sss-ilk-20-kur.sh || echo "  (sss-ilk-20 adımı atlandı)"

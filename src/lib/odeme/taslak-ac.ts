@@ -266,8 +266,45 @@ export async function shopifyTaslakAc(
  * olmayan bir siparişi var göstermektense var olanı bir kez fazla doğrulamak yeğdir.
  */
 export async function shopifyTaslakTamamMi(saglayici: Saglayici, draftId: string): Promise<boolean> {
+  // ⚠ DAVRANIŞ BİREBİR KORUNDU (9B, 10 Ara 2026). Eskiden gövde buradaydı; artık
+  // üç durumlu `shopifyTaslakDurumu`'na devrediyor. Dört durumun hepsi eski
+  // boole'ye AYNI şekilde eşleniyor:
+  //   'tamam' → true · 'acik' → false · 'yok' (404) → false · 'okunamadi' → false
+  // (eski kod `!resp.ok`, ağ hatası, jeton yokluğu ve `status!=='completed'` için
+  // zaten `false` dönüyordu.) Üç callback'in davranışı DEĞİŞMEDİ ve
+  // `tests/996136-odeme-mutabakat.test.ts` bu eşdeğerliği dört durum için ölçüyor.
+  return (await shopifyTaslakDurumu(saglayici, draftId)) === 'tamam';
+}
+
+/**
+ * #996135 · 9.6 (9B) — MUTABAKATIN ORACLE'I: üç değil DÖRT durum.
+ *
+ * ⚠ NİÇİN AYRI FONKSİYON — `shopifyTaslakTamamMi`'nin yanlılığı mutabakatta YANLIŞ:
+ * o fonksiyon «okunamazsa `false`» der, yani «kuşkuluda müşteriye bekliyor denir».
+ * Callback'te bu DOĞRU yanlılık (olmayan siparişi var göstermemek). Mutabakatta ise
+ * felaket: `false` = «sipariş yok» = «para çekilmiş, sipariş oluşmamış» sayılır ve
+ * HER Shopify 5xx'i bir «para kayıp» e-postasına dönüşür. Yanlış alarm bir uyarı
+ * kanalını öldürür — ilk hafta sonra kimse o e-postayı açmaz.
+ *
+ * Bu yüzden «bilmiyorum» ayrı bir cevap:
+ *   'tamam'      → sipariş VAR (status completed ya da order_id dolu)
+ *   'acik'       → taslak duruyor, sipariş YOK → uyarıya değer
+ *   'yok'        → 404: taslak silinmiş. Para çekilmişse bu da uyarıya DEĞER
+ *                  (sebep `taslak-silinmis`) — sessizce kapatılamaz
+ *   'okunamadi'  → jeton yok / 5xx / ağ / zaman aşımı → KARAR YOK, uyarı YOK,
+ *                  satır kapanmaz, yarın tekrar denenir
+ *
+ * Üçüncü bir kopya fetch YAZILMADI: üç kopya `createDraftOrder` bu deponun açık
+ * yan bulgusu #8'di. Tek okuyucu burada, iki tüketici ona bakıyor.
+ */
+export type TaslakDurumu = 'tamam' | 'acik' | 'yok' | 'okunamadi';
+
+export async function shopifyTaslakDurumu(
+  saglayici: Saglayici,
+  draftId: string,
+): Promise<TaslakDurumu> {
   const token = env.SHOPIFY_ADMIN_ACCESS_TOKEN;
-  if (!token) return false;
+  if (!token) return 'okunamadi';
   const kontrol = new AbortController();
   const sayac = setTimeout(() => kontrol.abort(), DENEME_SURE_MS);
   try {
@@ -275,12 +312,18 @@ export async function shopifyTaslakTamamMi(saglayici: Saglayici, draftId: string
       `https://${env.SHOPIFY_STORE_DOMAIN}/admin/api/${env.SHOPIFY_API_VERSION}/draft_orders/${encodeURIComponent(draftId)}.json`,
       { headers: { 'X-Shopify-Access-Token': token }, signal: kontrol.signal },
     );
-    if (!resp.ok) return false;
+    // 404 = taslak YOK. Diğer her başarısızlık (401/403/429/5xx) «okunamadı»:
+    // yetki/kota/sunucu sorunu siparişin yokluğuna KANIT DEĞİLDİR.
+    if (resp.status === 404) return 'yok';
+    if (!resp.ok) return 'okunamadi';
     const j = (await resp.json()) as { draft_order?: { status?: string; order_id?: number | null } };
     const t = j?.draft_order;
-    return t?.status === 'completed' || (t?.order_id != null && t.order_id !== 0);
+    // Gövde beklenmedik geldiyse «açık» demek de yanlış olur → okunamadı.
+    if (!t) return 'okunamadi';
+    if (t.status === 'completed' || (t.order_id != null && t.order_id !== 0)) return 'tamam';
+    return 'acik';
   } catch {
-    return false;
+    return 'okunamadi';
   } finally {
     clearTimeout(sayac);
   }

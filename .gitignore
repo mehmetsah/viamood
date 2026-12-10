@@ -29,6 +29,12 @@ dist/
 .env*.local
 .env.production
 .env.development
+# #996136 (bulgu 9): odeme-mutabakat-kur.sh ortam dosyasina dokunmadan once
+# `cp -p .env.production .env.production.yedek-<zaman>` aliyor. Bu ad yukaridaki
+# kaliplarin HICBIRINE uymuyordu -> tam bir sir kopyasi izlenmeyen dosya olarak
+# uygulama dizininde duruyordu ve `git add -A` ile commit'e girebilirdi.
+.env.production.yedek-*
+.env*.yedek-*
 
 # vercel
 .vercel

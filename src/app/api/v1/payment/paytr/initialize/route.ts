@@ -22,6 +22,7 @@ import { createNativeCardPendingOrder } from '@/lib/store/native-create-order';
 import { trustedDiscountDetailed } from '@/lib/shopify/discount-resolve';
 import { taslakKaynakAlanlari } from '@/lib/kaynak/kaynak-izi';
 import { shopifyTaslakAc, TASLAK_ACILAMADI } from '@/lib/odeme/taslak-ac';
+import { girisimYaz, girisimFormAcildi, girisimYutuldu, sepetOzetiKur, kurus } from '@/lib/odeme/girisim';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -260,6 +261,27 @@ export async function POST(req: NextRequest) {
 
   const merchantOid = buildMerchantOid(draftId, Date.now().toString(36));
 
+  // 📝 9.4 (9B) — ÖDEME ÖNCESİ KAYIT. PayTR'a jeton isteği gitmeden önce yazılır.
+  // ⚠ BU SAĞLAYICIDA KAYIT EN KRİTİK: PayTR callback'i sunucu-sunucudur ve
+  // tarayıcıyı yönlendiremez (`paytr/callback:79-87`), yani Halköde/İyzico'daki
+  // `durum=siparis-bekliyor` kapısının karşılığı YOK. «complete düştü, müşteri yine
+  // başarı gördü» hâlini YALNIZ bu satır + günlük mutabakat yakalayabilir.
+  // Kart bilgisi bu uca HİÇ uğramıyor (PayTR iframe'i alır); `body.tc_no` geçmiyor.
+  // Taksit YAZILMIYOR: PayTR'da taksit iframe içinde seçilir, initialize bilmiyor —
+  // uydurmak yerine `null` bırakılır.
+  await girisimYaz({
+    saglayici: 'paytr',
+    referans: merchantOid,
+    draftId,
+    storeBackend: yerliDepo ? 'native' : 'shopify',
+    tutarKurus: kurus(paymentAmountKurus),
+    taksit: null,
+    ad: `${body.first_name} ${body.last_name}`,
+    telefon: body.phone,
+    eposta: body.customer_email || body.email,
+    sepetOzeti: sepetOzetiKur(body.line_items),
+  }).catch(girisimYutuldu);
+
   const result = await getPaytrToken({
     merchantOid,
     email: body.email.trim(),
@@ -286,6 +308,11 @@ export async function POST(req: NextRequest) {
   if (!result.ok) {
     return NextResponse.json({ ok: false, error: 'paytr_token_failed', detail: result.error }, { status: 502, headers });
   }
+
+  // 📝 9.4 (9B) — PayTR jetonu verdi: iframe açılabilir, para buradan sonra hareket
+  // edebilir. 48 saatten eski `form-acildi` satırları mutabakat özetinde sayılır →
+  // callback'in hiç gelmediği kör nokta (b1) sessizlik değil kümelenme olur.
+  await girisimFormAcildi('paytr', merchantOid).catch(girisimYutuldu);
 
   return NextResponse.json(
     { ok: true, token: result.token, iframe_url: `https://www.paytr.com/odeme/guvenli/${result.token}` },

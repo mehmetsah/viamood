@@ -17,6 +17,7 @@ import { taslakTamamlanincaIlDenetle } from '@/lib/shopify/adres-uyusmaz';
 import { metaPurchaseArkaPlanda, taslaktanGirdi } from '@/lib/meta/capi-bagla';
 import { completeNativeCardOrder } from '@/lib/store/native-create-order';
 import { shopifyTaslakTamamMi } from '@/lib/odeme/taslak-ac';
+import { girisimCallbackSonuc, girisimYutuldu, kurus } from '@/lib/odeme/girisim';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -128,8 +129,30 @@ export async function POST(req: NextRequest) {
         totalAmount,
       });
     }
+    // 📝 9.4 (9B) — PayTR'DA BU KAYIT YETKİLİ KAYNAKTIR (Yunus'un kararı, 9 Ara).
+    // Buraya yalnız hash'i DOĞRULANMIŞ (`verifyPaytrCallback`) ve `status=success`
+    // olan bildirimle gelinir; PayTR'ın ayrı bir durum sorgu ucu YAZILMAYACAK.
+    // Mutabakat «tahsil edildi mi?» sorusunu bu satırın `tahsil_at`/`tahsil_kurus`
+    // alanlarından cevaplar — belgelenmiş PayTR boşluğu (callback koştu, complete
+    // düştü, müşteri yine «Siparişiniz Alındı» gördü) tam olarak böyle yakalanır.
+    // ⚠ `total_amount` KURUŞ gelir ve eşitlik VARSAYILMAZ: `tutar_kurus` ile farklıysa
+    // mutabakat `tutar-uyusmaz` sebebiyle uyarır.
+    await girisimCallbackSonuc({
+      saglayici: 'paytr',
+      referans: merchantOid,
+      draftId,
+      odendi: true,
+      siparisVar: siparisHazir,
+      tahsilKurus: kurus(totalAmount),
+      sonHata: siparisHazir ? null : 'siparis-olusmadi',
+    }).catch(girisimYutuldu);
   } else {
     console.log('[paytr/callback] status!=success', { merchantOid, status });
+    // 📝 9.4 (9B) — hash DOĞRULANDI ve PayTR «başarısız» dedi → satır kapanır.
+    await girisimCallbackSonuc({
+      saglayici: 'paytr', referans: merchantOid, odendi: false, siparisVar: false,
+      sonHata: `paytr:status=${status}`,
+    }).catch(girisimYutuldu);
   }
   return okText();
 }

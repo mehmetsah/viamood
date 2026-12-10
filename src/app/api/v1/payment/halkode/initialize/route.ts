@@ -28,6 +28,7 @@ import { trustedDiscountDetailed } from '@/lib/shopify/discount-resolve';
 import { taslakKaynakAlanlari } from '@/lib/kaynak/kaynak-izi';
 import { kartDenetle } from '@/lib/halkode/kart-dogrula';
 import { shopifyTaslakAc, TASLAK_ACILAMADI } from '@/lib/odeme/taslak-ac';
+import { girisimYaz, girisimFormAcildi, girisimYutuldu, sepetOzetiKur, kurus } from '@/lib/odeme/girisim';
 import {
   getToken,
   paySmart3D,
@@ -358,6 +359,25 @@ export async function POST(req: NextRequest) {
 
   const invoiceId = buildInvoiceId(draftId, Date.now().toString(36));
 
+  // 📝 9.4 (9B) — ÖDEME ÖNCESİ KAYIT. Halköde'ye TEK BAYT gitmeden önce yazılır:
+  // 29 Kas 2026'da (490,00 TL) müşterinin adı/telefonu hiçbir yerde durmadığı için
+  // sipariş elle bile kurtarılamadı. ⚠ KART VERİSİ GEÇMEZ — `kart` nesnesi bu
+  // çağrının hiçbir alanına girmiyor; `body.tc_no` da girmiyor (kimlik numarası).
+  // ⚠ ÖDEMEYİ ENGELLEMEZ: `girisimYaz` throw etmez; dönüş değeri BİLEREK okunmuyor.
+  // Yazılamazsa tek satır log bırakır ve akış bugünküyle birebir aynı devam eder.
+  await girisimYaz({
+    saglayici: 'halkode',
+    referans: invoiceId,
+    draftId,
+    storeBackend: yerliDepo ? 'native' : 'shopify',
+    tutarKurus: kurus(totalKurus),
+    taksit: body.installments_number ?? 1,
+    ad: `${body.first_name} ${body.last_name}`,
+    telefon: body.phone,
+    eposta: body.customer_email || body.email,
+    sepetOzeti: sepetOzetiKur(body.line_items),
+  }).catch(girisimYutuldu);
+
   const t = await getToken(ortam);
   if (!t.ok) {
     console.error('[halkode/initialize] token alınamadı', { invoiceId, error: t.error });
@@ -401,6 +421,13 @@ export async function POST(req: NextRequest) {
       { status: 502, headers },
     );
   }
+
+  // 📝 9.4 (9B) — SAĞLAYICI KABUL ETTİ: para buradan sonra hareket edebilir.
+  // `baslatildi`'da kalan satır «sağlayıcı reddetti, para hareket etmedi» demektir;
+  // `form-acildi`'da kalan satır ise callback'in HİÇ gelmediği hâli işaret eder ve
+  // mutabakat özetinde sayılır (PayTR kör noktası b1 ile aynı mekanizma).
+  // Yine throw etmez, dönüş değeri yine okunmuyor — başarı yolu DEĞİŞMEDİ.
+  await girisimFormAcildi('halkode', invoiceId).catch(girisimYutuldu);
 
   // Bankaya auto-submit eden HTML — frontend bunu iframe/document.write ile basar.
   return NextResponse.json({ ok: true, invoice_id: invoiceId, form_html: pay.html }, { status: 200, headers });
