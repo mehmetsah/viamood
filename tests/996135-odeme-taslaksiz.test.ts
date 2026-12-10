@@ -15,6 +15,7 @@
  *   C) Üç callback'in KAYNAĞINI okur: `order` parametresi siparişin gerçekten
  *      oluşmasına bağlı mı? (tema Purchase'ı yalnız `order` varken atıyor.)
  */
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -487,15 +488,25 @@ describe('C · TEMA — bağımsız incelemenin bulduğu iki kusur kapandı', ()
     expect(h1).toContain('tamamlanamadı');
   });
 
-  it('bekleyen metin, OLMAYAN bir isi vaat ETMIYOR (uyari e-postasi 9B)', () => {
-    const s = oku('tema-yamalari/996135-siparis-bekliyor/SONRASI/sections__via-order-success.liquid');
+  it('996135 SONRASI DONMUŞ — canlının ve KIP=GERI\'nin hedefi (9B.6)', () => {
+    // ⚠ KAPININ ANLAMI DEĞİŞTİ (10 Ara, 9B.6). Eskiden bu iddia «ekibimiz
+    // bilgilendirildi» cümlesini PROJE GENELİNDE yasak sayıyormuş gibi okunuyordu.
+    // Doğrusu: 996135 CANLIDA, md5 kapılı ve `KIP=GERI`nin hedefi → SONRASI'sı
+    // bir daha DEĞİŞMEZ. Cümle 9B'de yeni paketle geliyor
+    // (`tema-yamalari/996136-ekibimiz-bilgilendirildi/`), bu dosyaya dokunmadan;
+    // onun ZORUNLU kapısı `tests/996136-ekibimiz-geri.test.ts`'te.
+    const y = 'tema-yamalari/996135-siparis-bekliyor/SONRASI/sections__via-order-success.liquid';
+    const ham = readFileSync(path.join(KOK, y));
+    expect(createHash('md5').update(ham).digest('hex'),
+      '996135 SONRASI değişmiş — canlı tema ve geri alma yolu bozuldu').toBe('bd0112e72965cd2d761051ac91d9797e');
+    const s = oku(y);
     const i = s.indexOf('class="via-success__lead" data-vm-bekliyor');
     const lead = s.slice(i, s.indexOf('</p>', i));
-    // 9B'ye kadar info@viamood.com uyarisi YOK -> «ekibimiz bilgilendirildi» yanlis bilgi olurdu.
+    // 4 Ara'daki hâli: uyarı e-postası yoktu, cümle o gün YANLIŞ BİLGİ olurdu.
     for (const t2 of ['bilgilendirild', 'ekibimiz', 'elle oluştur']) {
-      expect(lead, `bekleyen metin olmayan bir isi vaat ediyor: ${t2}`).not.toContain(t2);
+      expect(lead, `996135'in donmuş metni değişmiş: ${t2}`).not.toContain(t2);
     }
-    // Yerine musteriye ne yapacagi soyleniyor.
+    // Müşteriye ne yapacağı söyleniyor — 996136 bunların hiçbirini DÜŞÜRMÜYOR.
     expect(lead).toContain('WhatsApp');
     expect(lead).toContain('ödeme referans');
     expect(lead, 'çift ödeme uyarısı düşmüş').toContain('Tekrar ödeme yapmayın');

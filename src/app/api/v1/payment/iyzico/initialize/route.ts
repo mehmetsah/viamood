@@ -20,6 +20,7 @@ import { createNativeCardPendingOrder } from '@/lib/store/native-create-order';
 import { trustedDiscountDetailed } from '@/lib/shopify/discount-resolve';
 import { taslakKaynakAlanlari, metinSuz } from '@/lib/kaynak/kaynak-izi';
 import { shopifyTaslakAc, TASLAK_ACILAMADI } from '@/lib/odeme/taslak-ac';
+import { girisimYaz, girisimFormAcildi, girisimYutuldu, sepetOzetiKur, tlKurus } from '@/lib/odeme/girisim';
 
 /**
  * İyzico ödemesi öncesi Shopify'da "open" draft order yaratır.
@@ -343,6 +344,27 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, ...TASLAK_ACILAMADI }, { status: 422, headers });
   }
 
+  // 📝 9.4 (9B) — ÖDEME ÖNCESİ KAYIT. İyzico'ya checkout formu isteği gitmeden önce.
+  // ⚠ BU SAĞLAYICIDA İKİ YAZMA GEREKİYOR, TEK YAZMA SEÇENEĞİ YOK: oturum jetonu
+  // çağrıdan SONRA doğuyor, satır ise çağrıdan ÖNCE var olmak zorunda (ödeme
+  // başlarsa izi olsun). Jeton aşağıda, `initializeCheckoutForm` dönünce yazılır.
+  // ⚠ TUTAR: İyzico TL float'la çalışıyor (`toMoney`), bu yüzden açık dönüşüm
+  // (`tlKurus` → Math.round(tl*100)) ŞART; tabloda para tam sayı kuruş.
+  // `paidTotal` tahsil edilecek tutardır (indirim düşülmüş) — `price` değil.
+  // Kart bilgisi bu uca hiç uğramıyor; `body.identity_number` (TC) GEÇMİYOR.
+  await girisimYaz({
+    saglayici: 'iyzico',
+    referans: conversationId,
+    draftId: draftOrderId,
+    storeBackend: yerliDepo ? 'native' : 'shopify',
+    tutarKurus: tlKurus(paidTotal),
+    taksit: null,
+    ad: `${body.first_name} ${body.last_name}`,
+    telefon: body.phone,
+    eposta: body.customer_email || body.email,
+    sepetOzeti: sepetOzetiKur(body.line_items),
+  }).catch(girisimYutuldu);
+
   // Callback URL — draft_order_id'yi query'de taşı
   const callbackUrl =
     `${env.IYZICO_CALLBACK_BASE}/api/v1/payment/iyzico/callback` + `?draft=${draftOrderId}`;
@@ -377,6 +399,14 @@ export async function POST(req: NextRequest) {
       billingAddress: addr,
       basketItems,
     });
+
+    // 📝 9.4 (9B) — JETON YAZILIR + durum `form-acildi`.
+    // ⚠ NİÇİN ZORUNLU: İyzico callback'i `conversationId`'yi GERİ GETİRMİYOR
+    // (`iyzico/callback:68` yalnız `?draft=` ve form'dan `token` okuyor). Jeton,
+    // callback'te satırı kesin eşlemenin tek yolu; ayrıca mutabakatın yetkili
+    // kaynağı `retrieveCheckoutForm(jeton)` olduğu için onsuz o sağlayıcı
+    // sorgulanamaz (`son_hata='token-yok'`).
+    await girisimFormAcildi('iyzico', conversationId, { token: result.token }).catch(girisimYutuldu);
 
     return NextResponse.json(
       {
