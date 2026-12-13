@@ -21,8 +21,11 @@
       gercek hesabi gosterir (ozetteki ifadenin birebir aynisi), yani sayi asla yalan soylemez.
     · odeme yontemleri → canlida GERCEKTEN acik olanlar: kart (kart_gateway 'halkode'),
       havale/EFT, kapida NAKIT. Kapida KART bilerek kapali — hicbir yerde anilmaz.
-    · Halkode'nin ticari unvani depoda dogrulanamadi → UNVAN YAZILMAZ, yalniz
-      "Halkode altyapisi ve 3D Secure dogrulamasi" denir.
+    · Halkode'nin ticari unvani ODEME SAYFASININ KENDI dipnotunda zaten yaziyor
+      (sections/via-checkout.liquid, hkIc('bina') satiri: "Odeme altyapisi: HalkOde
+      (Halk Elektronik Para ve Odeme Hizmetleri A.S.)") ve ayni unvan via-legal-page
+      icinde de geciyor → Yunus'un 13 Ara teyidiyle 4. bolumde AYNI unvan kullanilir.
+      Unvan bu iki yerle BIREBIR ayni yazilir; baska bir yerden tureticilmez.
     · Hakem heyeti parasal siniri her yil degisir → RAKAM YAZILMAZ.
 
   SURUM: metin her degistiginde OBF_SURUM da degismeli (src/lib/odeme/obf.ts) —
@@ -58,7 +61,7 @@
 {%- endif -%}
 
 <h2>4. Ödeme şekli</h2>
-<p>Ödeme; <strong>kredi/banka kartı</strong> (tek çekim veya taksit — kart ödemeleri <strong>Halköde altyapısı ve 3D Secure doğrulaması</strong> ile alınır), <strong>havale/EFT</strong> veya <strong>kapıda nakit ödeme</strong> yöntemlerinden biriyle yapılır.{% if obf_sepet == 'canli' %} Seçtiğiniz yöntem aşağıda yazılıdır.{% endif %}</p>
+<p>Ödeme; <strong>kredi/banka kartı</strong> (tek çekim veya taksit — kart ödemeleri <strong>HalkÖde (Halk Elektronik Para ve Ödeme Hizmetleri A.Ş.) altyapısı ve 3D Secure doğrulaması</strong> ile alınır), <strong>havale/EFT</strong> veya <strong>kapıda nakit ödeme</strong> yöntemlerinden biriyle yapılır.{% if obf_sepet == 'canli' %} Seçtiğiniz yöntem aşağıda yazılıdır.{% endif %}</p>
 {%- if obf_sepet == 'canli' -%}
 <div data-obf-odeme></div>
 {%- endif -%}

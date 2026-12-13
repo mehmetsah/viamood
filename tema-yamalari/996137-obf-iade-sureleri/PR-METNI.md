@@ -1,6 +1,6 @@
-# #996137 — ÖBF onay kapısı + 14 günlük iade süreleri (sunucu; tema basılmadı)
+# #996137 — ÖBF onay kapısı + 14 günlük iade süreleri (sunucu; tema yalnız önizlemede)
 
-> Başlık (PR formuna): `#996137 — ÖBF onay kapısı + 14 günlük iade süreleri (sunucu; tema basılmadı)`
+> Başlık (PR formuna): `#996137 — ÖBF onay kapısı + 14 günlük iade süreleri (sunucu; tema yalnız önizlemede)`
 > Dal: `kod/996137-obf-iade-sureleri` → `main`
 
 ## Niçin
@@ -19,7 +19,7 @@ Mesafeli Sözleşmeler Yönetmeliği uyumu. Canlıda ölçülen üç eksik:
 | `payment/{halkode,iyzico,paytr}/initialize` | kapı + taslak `note_attributes` |
 | `payment/{havale,cod}/create` | kapı |
 | `create-storefront-order.ts` · `native-create-order.ts` | kanıt satırları |
-| `tema-yamalari/996137-obf-iade-sureleri/` | tema paketi — **basılmadı**, KURU koşu geçti |
+| `tema-yamalari/996137-obf-iade-sureleri/` | tema paketi — **canlıya basılmadı**; yalnız `198846840964` numaralı önizleme temasına basıldı (KURU koşu + md5 kapıları geçti) |
 
 **Kapının yeri:** `req.json()` + eksik-alan denetiminden **hemen sonra**, `kartDenetle` /
 `trustedDiscountDetailed` / taslak açılışından **önce**. Onaysız istek Shopify'da taslak
@@ -61,5 +61,14 @@ kırardı. ⚠ Alan **gelip** «onaylanmadı» diyorsa istek **bayraktan bağım
 2. Tema önizlemede ölçülür → «canlıya bas».
 3. Canlı temada onay kutusu çalışıyor → `ODEME_OBF_ZORUNLU=1` + pm2 restart.
 4. Geri dönüş tek değişkenle: `0`.
+
+## Tema paketinde 13 Ara ikinci tur
+
+ÖBF 4. bölümündeki ödeme altyapısı cümlesi, ödeme sayfasının kendi dipnotundaki unvanla
+eşitlendi (Yunus teyidi): «kart ödemeleri **HalkÖde (Halk Elektronik Para ve Ödeme
+Hizmetleri A.Ş.) altyapısı ve 3D Secure doğrulaması** ile alınır». Unvan uydurulmadı;
+`sections/via-checkout.liquid` ve `sections/via-legal-page.liquid` içinde **zaten geçen**
+dizenin birebir aynısı. `md5.json` güncellendi, önizleme teması `SIFIRLA=1` ile canlı
+tabanına eşitlenip yama yeniden basıldı. **Canlıya yazma yok.**
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
