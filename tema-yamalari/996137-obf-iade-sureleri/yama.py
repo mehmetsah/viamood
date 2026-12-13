@@ -353,7 +353,7 @@ YENI_C.append("""  /* ============ Ön Bilgilendirme Formu onayı (13 Ara 2026) 
     if(od){
       var ad = state.payMethod==='havale' ? 'Havale / EFT'
              : state.payMethod==='cod' ? (state.codMethod==='kart' ? 'Kapıda kart ile ödeme' : 'Kapıda nakit ödeme')
-             : 'Kredi / banka kartı (Halköde altyapısı, 3D Secure)';
+             : 'Kredi / banka kartı (HalkÖde altyapısı, 3D Secure)';
       var ek = '';
       if(state.payMethod==='kart'){
         var ts = hkEl('taksit');

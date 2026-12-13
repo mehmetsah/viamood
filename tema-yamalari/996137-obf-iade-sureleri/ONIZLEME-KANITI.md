@@ -8,7 +8,7 @@ Canlı tema (195348856964) basım sonrası SALT OKUMA ile yeniden ölçüldü, *
 | dosya | ÖNCE (canlı = taban) | SONRA (GET-back) |
 |---|---|---|
 | sections/via-legal-page.liquid | 24492 B `2b6cbd5352c8f5085faa97e5fd3a6ea0` | 25284 B `8f97d54773edcff0fdcd68a883ec3d76` |
-| sections/via-checkout.liquid | 147446 B `53e28da0509f7a8bf32b7d5f3ef0423f` | 158145 B `0a51aa77c9da85b666b4a7030ba051b3` |
+| sections/via-checkout.liquid | 147446 B `53e28da0509f7a8bf32b7d5f3ef0423f` | 160398 B `38ac9cbf5ceae8b6dbecb85b86eaa717` (üçüncü tur) |
 | snippets/via-iade-kurallari.liquid | **YOK (404)** | 2848 B `fb159785bdc67100684f9c22fda4a866` |
 | snippets/via-obf-metin.liquid | **YOK (404)** | 7658 B `fe3eb52142c3691aff2c313bf0f4c107` (ikinci tur) |
 | templates/page.on-bilgilendirme-formu.json | **YOK (404)** | 165 B `1c39af28b349a9254231eeabb00ae920` |
@@ -86,6 +86,19 @@ takılmıyor, medya sorguları iframe'in kendi genişliğine bakıyor. Ölçüld
 Taban `main`, dal `kod/996137-obf-iade-sureleri`, `mergeable_state: clean`.
 CI kontrolü **`verify` → success**. Tek anotasyon bu işle ilgisiz: GitHub'ın
 «Node.js 20 is deprecated» uyarısı (`actions/checkout@v4`, `actions/setup-node@v4`).
+
+## Üçüncü tur — «Seçilen ödeme şekli» satırındaki yazım
+
+ÖBF penceresindeki `data-obf-odeme` kutusu bölümün kendi JS'inden gelen bir etiket basıyordu:
+«Kredi / banka kartı (**Halköde** altyapısı, 3D Secure)». Aynı pencerede §4 «HalkÖde» diyordu.
+Etiket **«HalkÖde»** olarak düzeltildi (`yama.py` çapası + `SONRASI`). Değişen **tek satır**:
+`sections/via-checkout.liquid:1224`. Yeni md5 `38ac9cbf5ceae8b6dbecb85b86eaa717` (160398 B).
+Kaynak kodun yorum satırlarındaki «Halköde» yazımlarına dokunulmadı (müşteri metni değil,
+üstelik çoğu ONCESI'nden geliyor).
+
+KURU yeniden koştu (5 ON-KAPI OK, PUT YOK), önizleme `SIFIRLA=1` ile tabana eşitlenip yeniden
+basıldı (5/5 PUT 200 + GET-back OK), çivi **62/62**, canlı tema basımdan sonra yine salt okuma
+ile ölçüldü: **değişmedi**.
 
 ## Geri alma
 
