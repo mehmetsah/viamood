@@ -10,7 +10,7 @@ Canlı tema (195348856964) basım sonrası SALT OKUMA ile yeniden ölçüldü, *
 | sections/via-legal-page.liquid | 24492 B `2b6cbd5352c8f5085faa97e5fd3a6ea0` | 25284 B `8f97d54773edcff0fdcd68a883ec3d76` |
 | sections/via-checkout.liquid | 147446 B `53e28da0509f7a8bf32b7d5f3ef0423f` | 158145 B `0a51aa77c9da85b666b4a7030ba051b3` |
 | snippets/via-iade-kurallari.liquid | **YOK (404)** | 2848 B `fb159785bdc67100684f9c22fda4a866` |
-| snippets/via-obf-metin.liquid | **YOK (404)** | 6992 B `1220d18f4c07e143bec75341b2a90ed2` |
+| snippets/via-obf-metin.liquid | **YOK (404)** | 7658 B `fe3eb52142c3691aff2c313bf0f4c107` (ikinci tur) |
 | templates/page.on-bilgilendirme-formu.json | **YOK (404)** | 165 B `1c39af28b349a9254231eeabb00ae920` |
 
 Beş dosyanın beşinde de PUT 200 + GET-back **OK**. Sıra: önce snippet'ler ve şablon, sonra
@@ -43,6 +43,49 @@ sayfa boş çizilirdi.
   Kapıda ödeme gövdesinde yalnız **Nakit** var (kapıda kart kapalı).
 - `/pages/on-bilgilendirme-formu` → **404**: şablon basıldı ama SAYFA KAYDI admin'den
   açılmalı (Yunus). Açılana dek bu adres 404 verir.
+
+## İkinci tur — 13 Ara, ÖBF §4 unvanı + 390 px
+
+ÖBF 4. bölümü Yunus'un teyidiyle güncellendi: «kart ödemeleri **HalkÖde (Halk Elektronik
+Para ve Ödeme Hizmetleri A.Ş.) altyapısı ve 3D Secure doğrulaması** ile alınır». Unvan
+uydurulmadı — `sections/via-checkout.liquid` dipnotunda ve `via-legal-page` içinde **zaten
+geçen** dizenin birebir aynısı.
+
+Önizleme teması `SIFIRLA=1` ile önce canlı tabanına eşitlendi (üç yeni dosya silindi, iki
+bölüm ONCESI'ne döndü), sonra yama yeniden basıldı: **beş dosyada PUT 200 + GET-back OK**.
+`snippets/via-obf-metin.liquid` yeni md5 `fe3eb52142c3691aff2c313bf0f4c107` (7658 B).
+KURU koşu canlı üzerinde yeniden ölçüldü: beş ON-KAPI OK, **PUT YOK**.
+Basımdan sonra canlı tema yine salt okuma ile ölçüldü: **değişmedi** (üç bölüm md5 aynı,
+üç yeni dosya 404).
+
+### 390 px ekran görüntüleri — nasıl alındı
+
+Chrome penceresi yeniden boyutlandırılamıyor (`resize_window` 390/700/1000 denendi,
+`innerWidth` hep **1920**; pencere Chrome tarafında «maximized» durumda kalıyor, yeni
+pencere açmak da değiştirmedi). Bunun yerine sayfanın **kendi kökeninde** 390 px genişliğinde
+bir `srcdoc` iframe kuruldu: belge ebeveynin kökeninde çizildiği için çerçeveleme engeline
+takılmıyor, medya sorguları iframe'in kendi genişliğine bakıyor. Ölçüldü:
+`iframe.contentWindow.innerWidth === 390` ve `matchMedia('(max-width:480px)').matches === true`
+→ **gerçek mobil düzen**. Sepet ve oturum aynı köken olduğu için ödeme sayfası canlı sepetle
+(490,00 TL) çalıştı; `data-go="2"` ile 2. adıma geçildi.
+
+| görüntü | ne gösteriyor |
+|---|---|
+| `screenshot-1797183014362-7.png` | iade sayfası §3 (üç başlangıç hâli) + §4 (14 gün, PTT, ücretsiz) |
+| `screenshot-1797183036828-8.png` | mesafeli Madde 5.1-5.3 (yeni 5.1 cümlesi dâhil) |
+| `screenshot-1797183150788-9.png` | ödeme: Kargo PTT **Ücretsiz**, yöntem seçici, hemen altında ÖBF onay satırı, sonra kart gövdesi |
+| `screenshot-1797183158900-10.png` | ÖBF penceresi §1-§3 (satıcı, canlı sepet 490,00 TL, Kargo Ücretsiz) |
+| `screenshot-1797183167386-11.png` | ÖBF §4 — **yeni unvan** + §5 + §6 |
+| `screenshot-1797183196154-13.png` | Sipariş Özeti: Toplam 490,00 TL, CTA **pasif**: «Ön Bilgilendirme Formu'nu onaylayın» |
+
+390 px ölçümünde hiçbir ödeme düğmesine basılmadı; CTA zaten pasifti.
+
+## PR
+
+**#64** — https://github.com/mehmetsah/viamood/pull/64 (GitHub API ile açıldı, `gh` yok).
+Taban `main`, dal `kod/996137-obf-iade-sureleri`, `mergeable_state: clean`.
+CI kontrolü **`verify` → success**. Tek anotasyon bu işle ilgisiz: GitHub'ın
+«Node.js 20 is deprecated» uyarısı (`actions/checkout@v4`, `actions/setup-node@v4`).
 
 ## Geri alma
 
