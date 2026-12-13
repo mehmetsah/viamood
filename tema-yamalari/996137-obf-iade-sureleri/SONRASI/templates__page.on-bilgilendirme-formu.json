@@ -1,0 +1,13 @@
+{
+  "sections": {
+    "main": {
+      "type": "via-legal-page",
+      "settings": {
+        "doc_handle": "onbilgi"
+      }
+    }
+  },
+  "order": [
+    "main"
+  ]
+}

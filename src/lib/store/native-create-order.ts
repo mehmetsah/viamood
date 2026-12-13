@@ -18,6 +18,7 @@ import { routeOrder } from '@/lib/routing/engine';
 import { syncOrderToMikro } from '@/lib/server/mikro-sync';
 import { autoFulfillOrder } from '@/lib/server/auto-fulfill';
 import { orderConfirmationEmail } from '@/lib/email/templates';
+import { obfNotSatiriGovdeden } from '@/lib/odeme/obf';
 import { sendEmail } from '@/lib/email/sender';
 import { upsertCustomerAddress } from '@/lib/shopify/customer-address';
 import { resolveVendorIbans } from '@/lib/shopify/vendor-ibans';
@@ -140,7 +141,8 @@ export async function createNativeStorefrontOrder(
         vendorCount: vendorIds.length,
         vendorIds,
         sourceName: 'storefront_native',
-        note: `📍 ${b.first_name} ${b.last_name} · ${b.province}/${b.city}\n💳 ${method === 'havale' ? 'Havale / EFT' : 'Kapıda Ödeme'}${codTipi ? ' (' + codTipi + ')' : ''}`,
+        // #996137: yerli depoda `note_attributes` yok — ÖBF onayı notun sonuna tek satır.
+        note: `📍 ${b.first_name} ${b.last_name} · ${b.province}/${b.city}\n💳 ${method === 'havale' ? 'Havale / EFT' : 'Kapıda Ödeme'}${codTipi ? ' (' + codTipi + ')' : ''}${obfNotSatiriGovdeden(b)}`,
         tags: [
           'via-mood-storefront',
           method === 'havale' ? 'havale-pending' : 'kapida-odeme',
@@ -302,7 +304,7 @@ export async function createNativeCardPendingOrder(b: StorefrontOrderBody): Prom
           vendorCount: vendorIds.length,
           vendorIds,
           sourceName: 'storefront_native_card',
-          note: `📍 ${b.first_name} ${b.last_name} · ${b.province}/${b.city}\n💳 Kart (İyzico/PayTR) — ödeme bekleniyor`,
+          note: `📍 ${b.first_name} ${b.last_name} · ${b.province}/${b.city}\n💳 Kart (İyzico/PayTR) — ödeme bekleniyor${obfNotSatiriGovdeden(b)}`,
           tags: ['via-mood-storefront', 'card-pending'],
           placedAt: new Date(),
         })

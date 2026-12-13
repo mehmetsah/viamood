@@ -15,6 +15,7 @@ import { env } from '@/lib/env';
 import { getStore, type StorefrontOrderBody } from '@/lib/store';
 import { govdedenGirdi, istemciBilgisi, metaPurchaseArkaPlanda } from '@/lib/meta/capi-bagla';
 import { trustedDiscountDetailed } from '@/lib/shopify/discount-resolve';
+import { obfDenetle, OBF_ONAY_YOK } from '@/lib/odeme/obf';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -67,6 +68,15 @@ export async function POST(req: NextRequest) {
   if (!body.line_items?.length) missing.push('line_items');
   if (missing.length) {
     return NextResponse.json({ ok: false, error: 'missing_fields', missing }, { status: 422, headers });
+  }
+
+  // ⛔ #996137 — ÖBF onayı olmadan SİPARİŞ AÇILMAZ. Bu yolda gerçek sipariş kuruluyor.
+  {
+    const obf = obfDenetle(body);
+    if (!obf.ok) {
+      console.warn('[cod/create] ÖBF onayı yok — sipariş açılmadı', { sebep: obf.sebep });
+      return NextResponse.json({ ok: false, ...OBF_ONAY_YOK }, { status: 422, headers });
+    }
   }
 
   // İNDİRİM SUNUCUDA YENİDEN HESAPLANIR — istemciden gelen tutara GÜVENİLMEZ.

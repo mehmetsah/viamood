@@ -1,0 +1,94 @@
+{%- comment -%}
+  ON BILGILENDIRME FORMU — SABIT METIN, TEK KAYNAK (996137).
+
+  Iki yerden render edilir ve METIN IKI YERE AYRI YAZILMAZ:
+    · templates/page.on-bilgilendirme-formu.json → sections/via-legal-page.liquid
+      (doc_handle 'onbilgi') → render 'via-obf-metin', sepet: 'genel'
+      = KALICI kopya, sepetten bagimsiz, her zaman erisilebilir adres.
+    · sections/via-checkout.liquid → gizli sablon kabi → render ..., sepet: 'canli'
+      = odeme adiminda acilan pencere; sepete gore degisen alanlari JS doldurur.
+
+  UYDURMA BILGI YOK — her sayinin kaynagi:
+    · satici unvani/adresi/VKN/e-posta/telefon → tema ayarlari (settings.company_*)
+    · vergi dairesi Beylikduzu → Yunus teyidi (13 Ara 2026); adres de Beylikduzu
+    · teslim sureleri (1-3 is gunu kargo, 1-4 is gunu teslimat, yasal azami 30 gun)
+      → /pages/iade-ve-teslimat bolum 6 ve mesafeli sozlesme madde 4.2
+    · cayma istisnalari → /pages/iade-ve-teslimat bolum 5 (aynen)
+    · sikayet yolu → mesafeli sozlesme madde 7 (Tuketici Hakem Heyetleri / Mahkemeleri)
+    · kargo UCRETSIZ → canli tema ayari free_shipping_all = true (olculdu, 13 Ara 2026).
+      ⚠ BAKIM: o ayar KAPATILIRSA 3. bolumdeki "Kargo ucretsizdir" cumlesi YANLIS olur
+      ve bu snippet GUNCELLENMELIDIR. Odeme penceresindeki tutar kutusu ise her halde
+      gercek hesabi gosterir (ozetteki ifadenin birebir aynisi), yani sayi asla yalan soylemez.
+    · odeme yontemleri → canlida GERCEKTEN acik olanlar: kart (kart_gateway 'halkode'),
+      havale/EFT, kapida NAKIT. Kapida KART bilerek kapali — hicbir yerde anilmaz.
+    · Halkode'nin ticari unvani ODEME SAYFASININ KENDI dipnotunda zaten yaziyor
+      (sections/via-checkout.liquid, hkIc('bina') satiri: "Odeme altyapisi: HalkOde
+      (Halk Elektronik Para ve Odeme Hizmetleri A.S.)") ve ayni unvan via-legal-page
+      icinde de geciyor → Yunus'un 13 Ara teyidiyle 4. bolumde AYNI unvan kullanilir.
+      Unvan bu iki yerle BIREBIR ayni yazilir; baska bir yerden tureticilmez.
+    · Hakem heyeti parasal siniri her yil degisir → RAKAM YAZILMAZ.
+
+  SURUM: metin her degistiginde OBF_SURUM da degismeli (src/lib/odeme/obf.ts) —
+  siparise yazilan onay kaniti o surumu tasiyor.
+{%- endcomment -%}
+{%- assign obf_sepet = sepet | default: 'genel' -%}
+{%- assign obf_tel = settings.company_phone | remove: ' ' | remove_first: '0' -%}
+
+<div class="vobf" data-obf-metin data-obf-surum="OBF-20261213">
+
+<h2>1. Satıcı</h2>
+<ul>
+  <li><strong>Unvan:</strong> {{ settings.company_title }}</li>
+  <li><strong>Adres:</strong> {{ settings.company_address }}</li>
+  <li><strong>Vergi Dairesi:</strong> Beylikdüzü</li>
+  <li><strong>Vergi No:</strong> {{ settings.company_vkn }}</li>
+  <li><strong>E-posta:</strong> <a href="mailto:{{ settings.company_email }}">{{ settings.company_email }}</a></li>
+  <li><strong>Telefon:</strong> <a href="tel:+90{{ obf_tel }}">{{ settings.company_phone }}</a></li>
+</ul>
+
+<h2>2. Sözleşme konusu mal ve temel nitelikleri</h2>
+{%- if obf_sepet == 'canli' -%}
+<p>Siparişinizdeki ürünler, adetleri ve birim fiyatları aşağıdaki tabloda yer alır. Ürünlerin ayrıntılı nitelikleri (malzeme, ölçü, içerik) ilgili ürün sayfasında belirtilmiştir.</p>
+<div data-obf-sepet></div>
+{%- else -%}
+<p>Sözleşme konusu malın cinsi, adedi, birim ve toplam fiyatı; sipariş özetinde, sipariş onayı e-postanızda ve siparişinizin sayfasında yer alır. Ürünlerin ayrıntılı nitelikleri ilgili ürün sayfasında belirtilmiştir.</p>
+{%- endif -%}
+
+<h2>3. Vergiler dahil toplam fiyat ve kargo</h2>
+<p>Sitede gösterilen tüm fiyatlar <strong>KDV dahildir</strong>. Ara toplam, varsa indirim ve ödenecek toplam tutar {% if obf_sepet == 'canli' %}aşağıda{% else %}sipariş özetinizde{% endif %} ayrı ayrı gösterilir; ödeme ekranındaki Sipariş Özeti ile birebir aynıdır. <strong>Kargo ücretsizdir; siparişinize kargo bedeli eklenmez.</strong></p>
+{%- if obf_sepet == 'canli' -%}
+<div data-obf-toplam></div>
+{%- endif -%}
+
+<h2>4. Ödeme şekli</h2>
+<p>Ödeme; <strong>kredi/banka kartı</strong> (tek çekim veya taksit — kart ödemeleri <strong>HalkÖde (Halk Elektronik Para ve Ödeme Hizmetleri A.Ş.) altyapısı ve 3D Secure doğrulaması</strong> ile alınır), <strong>havale/EFT</strong> veya <strong>kapıda nakit ödeme</strong> yöntemlerinden biriyle yapılır.{% if obf_sepet == 'canli' %} Seçtiğiniz yöntem aşağıda yazılıdır.{% endif %}</p>
+{%- if obf_sepet == 'canli' -%}
+<div data-obf-odeme></div>
+{%- endif -%}
+
+<h2>5. Teslimat ve teslim süresi</h2>
+<p>Siparişler, ödemenin onaylanmasından sonra stok durumuna göre <strong>1-3 iş günü</strong> içinde kargoya verilir. Türkiye geneli teslim süresi kargo firmasına ve şehre göre <strong>1-4 iş günüdür</strong>. Yasal azami teslim süresi her hâlde <strong>30 gündür</strong>. Teslimat, sipariş sırasında bildirdiğiniz adrese anlaşmalı kargo firması ile yapılır.</p>
+
+<h2>6. Cayma hakkı</h2>
+<p>Tüketici, malı teslim aldığı tarihten itibaren <strong>14 (on dört) gün</strong> içinde herhangi bir gerekçe göstermeksizin ve cezai şart ödemeksizin sözleşmeden cayma hakkına sahiptir. Birden fazla parçadan oluşan ya da ayrı ayrı teslim edilen mallarda süre, <strong>son parçanın/malın</strong> teslim alındığı gün başlar.</p>
+<p><strong>Cayma bildirimi nasıl yapılır:</strong> yazılı olarak ya da kalıcı veri saklayıcısı ile, <a href="mailto:{{ settings.company_email }}">{{ settings.company_email }}</a> adresine bildirilir. Satıcı, bildirimin kendisine ulaştığına ilişkin teyidi derhal tüketiciye iletir.</p>
+{% render 'via-iade-kurallari', bolum: 'hepsi' %}
+
+<h2>7. Cayma hakkının kullanılamayacağı hâller</h2>
+<ul>
+  <li>Fiyatı finansal piyasalardaki dalgalanmalara bağlı olan ve satıcının kontrolünde olmayan mal/hizmetler.</li>
+  <li>Tüketicinin istek veya kişisel ihtiyaçları doğrultusunda hazırlanan mallar.</li>
+  <li>Çabuk bozulabilen veya son kullanma tarihi geçebilecek mallar.</li>
+  <li>Tesliminden sonra ambalaj, bant, mühür, paket gibi koruyucu unsurları açılmış olup iadesi sağlık ve hijyen açısından uygun olmayan mallar.</li>
+  <li>Tesliminden sonra başka ürünlerle karışan ve ayrıştırılması mümkün olmayan mallar.</li>
+  <li>Anında ifa edilen elektronik hizmetler ve anında teslim edilen gayri maddi mallar.</li>
+  <li>Cayma hakkı süresi sona ermeden tüketicinin onayı ile ifasına başlanan hizmetler.</li>
+</ul>
+
+<h2>8. Şikâyet ve başvuru yolları</h2>
+<p>Şikâyet ve itirazlarınızı öncelikle <a href="mailto:{{ settings.company_email }}">{{ settings.company_email }}</a> adresine iletebilirsiniz. Ayrıca, Ticaret Bakanlığınca her yıl ilan edilen parasal sınırlar çerçevesinde, <strong>Tüketici Hakem Heyetlerine</strong> veya <strong>Tüketici Mahkemelerine</strong> başvurabilirsiniz. Başvuru, tüketicinin yerleşim yerindeki ya da işlemin yapıldığı yerdeki hakem heyetine/mahkemeye yapılır. Başvurular, e-Devlet üzerindeki <strong>Tüketici Bilgi Sistemi (TÜBİS)</strong> aracılığıyla da yapılabilir.</p>
+
+<h2>9. Onay</h2>
+<p>Alıcı; bu Ön Bilgilendirme Formunu ve <a href="/pages/mesafeli-satis-sozlesmesi"{% if obf_sepet == 'canli' %} target="_blank" rel="noopener"{% endif %}>Mesafeli Satış Sözleşmesi</a>'ni okuduğunu, sözleşme konusu malın temel nitelikleri, vergiler dahil satış fiyatı, ödeme ve teslimat bilgileri ile cayma hakkı konusunda bilgilendirildiğini; ödeme adımındaki onay kutusunu işaretleyerek elektronik ortamda teyit ettiğini kabul eder.</p>
+
+</div>

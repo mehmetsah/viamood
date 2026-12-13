@@ -1,0 +1,41 @@
+{%- comment -%}
+  IADE KURALLARI — TEK KAYNAK (996137).
+
+  NICIN VAR: 13 Ara 2026'dan once ayni bilgi UC ayri yerde ayri cumlelerle yaziliydi ve
+  birbiriyle CELISIYORDU: /pages/iade-ve-teslimat "cayma bildiriminin ulastigi tarihten
+  itibaren 14 gun" ve "10 gun icinde mali geri gonderir" diyordu;
+  /pages/mesafeli-satis-sozlesmesi ise "malin iadesinin ardindan 14 gun" diyordu.
+  Yunus'un sarti: "Iki sayfadaki metinler birbiriyle celismeyecek; ayni bilgi ayni
+  cumleyle gecsin." Bu yuzden metin bir daha IKI YERE AYRI AYRI YAZILMAZ: her iki yasal
+  sayfa ve On Bilgilendirme Formu bu snippet'in AYNI bolumlerini render eder. Biri
+  degisirse ucu birden degisir.
+
+  KULLANIM
+    render 'via-iade-kurallari', bolum: 'geri-gonderme'   → tuketicinin geri gonderme suresi
+    render 'via-iade-kurallari', bolum: 'geri-odeme'      → geri odeme suresi ve BASLANGICI
+    render 'via-iade-kurallari', bolum: 'tasiyici'        → PTT + ucretsiz + iade kodu
+    render 'via-iade-kurallari', bolum: 'hepsi'           → ucu sirayla (varsayilan)
+
+  KAYNAK: iade kodu akisi UYDURMA DEGIL, olculdu — musteri hesap.viamood.com.tr/hesabim
+  uzerinden iade talebi olusturdugu anda IADE-XXXXX bicimli kod uretilir (carrier 'PTT',
+  kargo bedeli saticiya ait). Bkz. src/lib/actions/returns.ts ve /hesabim/iadeler.
+{%- endcomment -%}
+{%- assign vik = bolum | default: 'hepsi' -%}
+
+{%- if vik == 'geri-gonderme' or vik == 'hepsi' -%}
+<p>Tüketici, cayma hakkını kullandığını bildirdiği tarihten itibaren <strong>14 gün</strong> içinde malı satıcıya geri göndermek zorundadır.</p>
+{%- endif -%}
+
+{%- if vik == 'geri-odeme' or vik == 'hepsi' -%}
+<p>Satıcı, varsa malın teslim masrafları dahil tüm ödemeleri <strong>14 gün</strong> içinde, tüketicinin ödeme aracına uygun şekilde ve tek seferde iade etmekle yükümlüdür. Bu 14 günlük süre:</p>
+<ul>
+  <li>mal tüketiciye <strong>teslim edilmişse</strong>, malın iade için belirtilen taşıyıcıya (<strong>PTT Kargo</strong>) teslim edildiği tarihten;</li>
+  <li>tüketici malı PTT Kargo yerine <strong>başka bir kargo firmasıyla</strong> gönderirse, malın satıcıya fiilen ulaştığı tarihten;</li>
+  <li>mal tüketiciye <strong>henüz teslim edilmemişse</strong>, cayma bildiriminin satıcıya ulaştığı tarihten</li>
+</ul>
+<p>başlar.</p>
+{%- endif -%}
+
+{%- if vik == 'tasiyici' or vik == 'hepsi' -%}
+<p><strong>İade kargosu ücretsizdir.</strong> İade gönderileri <strong>PTT Kargo</strong> ile yapılır; kargo bedeli satıcıya aittir, tüketiciden hiçbir ücret alınmaz. İade kodunuzu almak için <a href="https://hesap.viamood.com.tr/hesabim">hesabım</a> sayfasındaki siparişinizden iade talebi oluşturun; talebi oluşturduğunuz anda size <strong>İADE-XXXXX</strong> biçiminde bir iade kodu verilir. Ürünü paketleyip en yakın PTT şubesinde bu kodu söylemeniz yeterlidir. Paket bize ulaşınca 2 iş günü içinde incelenir.</p>
+{%- endif -%}

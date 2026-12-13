@@ -228,8 +228,14 @@ describe('beş sipariş yolu kaynağı Shopify\'a yazar', () => {
   it('kart yolları (iyzico · PayTR · Halköde) taslağa taslakKaynakAlanlari ile yazar — kopya etiket satırı geri dönmez', () => {
     for (const yol of ['iyzico', 'paytr', 'halkode']) {
       const kod = readFileSync(path.join(KOK, `src/app/api/v1/payment/${yol}/initialize/route.ts`), 'utf8');
+      // #996137: kaynak alanları artık DOĞRUDAN yayılmıyor; ÖBF onay satırlarıyla
+      // `taslakOnayAlanlari` içinde BİRLEŞTİRİLİP öyle yayılıyor. İki kaynak da
+      // `note_attributes` yazdığı için ayrı ayrı yayılsalardı biri öbürünü EZERDİ
+      // (bu nöbetin koruduğu şey tam da o). Çağrının kendisi ve 'via-mood-storefront,
+      // <yol>-pending' etiketi DEĞİŞMEDİ; satırların taslağa GERÇEKTEN ulaştığını
+      // `tests/996137-obf.test.ts` çalışan rotanın yükünde ayrıca ölçüyor.
       expect(kod, `${yol}: kaynak alanı taslağa yazılmıyor`).toMatch(
-        new RegExp(`\\.\\.\\.taslakKaynakAlanlari\\(\\w+\\.kaynak, 'via-mood-storefront,${yol}-pending'\\)`),
+        new RegExp(`\\.\\.\\.(?:taslakOnayAlanlari\\()?taslakKaynakAlanlari\\(\\w+\\.kaynak, 'via-mood-storefront,${yol}-pending'\\)`),
       );
       expect(kod, `${yol}: sabit etiket satırı kaynak etiketini ezer`).not.toMatch(/^\s*tags: 'via-mood-storefront,/m);
     }
