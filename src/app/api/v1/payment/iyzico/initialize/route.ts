@@ -19,6 +19,7 @@ import { getStore, type StorefrontOrderBody } from '@/lib/store';
 import { createNativeCardPendingOrder } from '@/lib/store/native-create-order';
 import { trustedDiscountDetailed } from '@/lib/shopify/discount-resolve';
 import { taslakKaynakAlanlari, metinSuz } from '@/lib/kaynak/kaynak-izi';
+import { obfDenetle, taslakOnayAlanlari, OBF_ONAY_YOK, type ObfGovde } from '@/lib/odeme/obf';
 import { shopifyTaslakAc, TASLAK_ACILAMADI } from '@/lib/odeme/taslak-ac';
 import { girisimYaz, girisimFormAcildi, girisimYutuldu, sepetOzetiKur, tlKurus } from '@/lib/odeme/girisim';
 
@@ -59,8 +60,8 @@ async function createDraftOrder(body: InitBody): Promise<{ id: number | null; ha
           ? { customer: { id: body.customer_id } }
           : { email: body.email }),
         email: body.customer_email || body.email,
-        // #994887: trafik kaynağı → note_attributes + 'kaynak-<x>' etiketi
-        ...taslakKaynakAlanlari(body.kaynak, 'via-mood-storefront,iyzico-pending'),
+        // #994887 trafik kaynağı + #996137 ÖBF onay kanıtı (tek yerde birleşir).
+        ...taslakOnayAlanlari(taslakKaynakAlanlari(body.kaynak, 'via-mood-storefront,iyzico-pending'), body),
         note: `📍 ${body.first_name} ${body.last_name} · ${body.province}/${body.city}\n${buildInvoiceNote(body)}`,
         use_customer_default_address: false,
         // Kargo — Shopify draft order shipping_line.
@@ -149,7 +150,7 @@ export async function OPTIONS(req: NextRequest) {
   return new NextResponse(null, { status: 204, headers: corsHeaders(req.headers.get('origin')) });
 }
 
-interface InitBody {
+interface InitBody extends ObfGovde {
   /** #994887 trafik kaynağı {ilk, son} — temadan gelir, GÜVENİLMEZ; taslakKaynakAlanlari süzer */
   kaynak?: unknown;
   line_items: Array<{ variant_id: number; quantity: number; title?: string; price?: number; product_type?: string }>;
@@ -229,6 +230,16 @@ export async function POST(req: NextRequest) {
   if (!body.line_items?.length) missing.push('line_items');
   if (missing.length) {
     return NextResponse.json({ ok: false, error: 'missing_fields', missing }, { status: 422, headers });
+  }
+
+  // ⛔ #996137 — ÖBF onayı olmadan ödeme başlamaz. Bu yolda form AÇILIŞI bile Shopify'da
+  // taslak sipariş yaratıyor; kapı o yüzden taslaktan ÖNCE duruyor.
+  {
+    const obf = obfDenetle(body);
+    if (!obf.ok) {
+      console.warn('[iyzico/initialize] ÖBF onayı yok — ödeme başlatılmadı', { sebep: obf.sebep });
+      return NextResponse.json({ ok: false, ...OBF_ONAY_YOK }, { status: 422, headers });
+    }
   }
 
   // İNDİRİM SUNUCUDA YENİDEN HESAPLANIR — istemciden gelen tutara GÜVENİLMEZ.

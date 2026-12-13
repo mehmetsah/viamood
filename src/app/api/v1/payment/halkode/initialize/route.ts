@@ -28,6 +28,7 @@ import { trustedDiscountDetailed } from '@/lib/shopify/discount-resolve';
 import { taslakKaynakAlanlari } from '@/lib/kaynak/kaynak-izi';
 import { kartDenetle } from '@/lib/halkode/kart-dogrula';
 import { shopifyTaslakAc, TASLAK_ACILAMADI } from '@/lib/odeme/taslak-ac';
+import { obfDenetle, taslakOnayAlanlari, OBF_ONAY_YOK, type ObfGovde } from '@/lib/odeme/obf';
 import { girisimYaz, girisimFormAcildi, girisimYutuldu, sepetOzetiKur, kurus } from '@/lib/odeme/girisim';
 import {
   getToken,
@@ -67,7 +68,7 @@ export async function OPTIONS(req: NextRequest) {
   return new NextResponse(null, { status: 204, headers: cors(req.headers.get('origin')) });
 }
 
-interface HalkodeInitBody {
+interface HalkodeInitBody extends ObfGovde {
   /** #994887 trafik kaynağı {ilk, son} — temadan gelir, GÜVENİLMEZ; taslakKaynakAlanlari süzer */
   kaynak?: unknown;
   line_items: Array<{ variant_id: number; quantity: number; title?: string; price?: number }>;
@@ -138,8 +139,9 @@ async function createDraftOrder(b: HalkodeInitBody, totalTl: number): Promise<nu
       billing_address: addr,
       ...(b.customer_id ? { customer: { id: b.customer_id } } : { email: b.email }),
       email: b.customer_email || b.email,
-      // #994887: trafik kaynağı → note_attributes + 'kaynak-<x>' etiketi
-      ...taslakKaynakAlanlari(b.kaynak, 'via-mood-storefront,halkode-pending'),
+      // #994887 trafik kaynağı + #996137 ÖBF onay kanıtı → note_attributes + etiket.
+      // İkisi TEK yerde birleşir; ayrı yayılımlar birbirinin note_attributes'ını ezerdi.
+      ...taslakOnayAlanlari(taslakKaynakAlanlari(b.kaynak, 'via-mood-storefront,halkode-pending'), b),
       note: `📍 ${b.first_name} ${b.last_name} · ${b.province}/${b.city}\n💳 Halköde (Halkbank) · ${totalTl.toFixed(2)} TL\n${invoiceNote(b)}`,
       use_customer_default_address: false,
       ...(b.shipping_courier || shippingTl > 0
@@ -227,6 +229,17 @@ export async function POST(req: NextRequest) {
   if (!body.expiry_year?.trim()) missing.push('expiry_year');
   if (missing.length) {
     return NextResponse.json({ ok: false, error: 'missing_fields', missing }, { status: 422, headers });
+  }
+
+  // ⛔ #996137 — ÖN BİLGİLENDİRME FORMU ONAYI OLMADAN ÖDEME BAŞLAMAZ.
+  // Kapı BİLEREK en başta: onaysız istek Shopify'da taslak BIRAKMAZ, Halköde'ye TEK BAYT
+  // gitmez, KART hiçbir yere iletilmez, 9B girişim kaydı bile açılmaz.
+  const obf = obfDenetle(body);
+  if (!obf.ok) {
+    console.warn('[halkode/initialize] ÖBF onayı yok — ödeme başlatılmadı', { sebep: obf.sebep });
+    // ⚠ `headers` ŞART: başlıksız 422 tarayıcıda CORS'a takılır, tema gövdeyi okuyamaz
+    // ve müşteri bizim açık metnimiz yerine "Bağlantı hatası" görürdü (bu dosyada ölçüldü).
+    return NextResponse.json({ ok: false, ...OBF_ONAY_YOK }, { status: 422, headers });
   }
 
   // Kart ŞEKLİ taslak açılmadan denetlenir: yazım hatalı her deneme Shopify'da bir

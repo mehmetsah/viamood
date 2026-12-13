@@ -1,0 +1,22 @@
+{
+  "snippets/via-iade-kurallari.liquid": {
+    "once": null,
+    "sonra": "fb159785bdc67100684f9c22fda4a866"
+  },
+  "snippets/via-obf-metin.liquid": {
+    "once": null,
+    "sonra": "1220d18f4c07e143bec75341b2a90ed2"
+  },
+  "templates/page.on-bilgilendirme-formu.json": {
+    "once": null,
+    "sonra": "1c39af28b349a9254231eeabb00ae920"
+  },
+  "sections/via-legal-page.liquid": {
+    "once": "2b6cbd5352c8f5085faa97e5fd3a6ea0",
+    "sonra": "8f97d54773edcff0fdcd68a883ec3d76"
+  },
+  "sections/via-checkout.liquid": {
+    "once": "53e28da0509f7a8bf32b7d5f3ef0423f",
+    "sonra": "0a51aa77c9da85b666b4a7030ba051b3"
+  }
+}

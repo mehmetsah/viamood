@@ -21,6 +21,7 @@ import { getStore, type StorefrontOrderBody } from '@/lib/store';
 import { createNativeCardPendingOrder } from '@/lib/store/native-create-order';
 import { trustedDiscountDetailed } from '@/lib/shopify/discount-resolve';
 import { taslakKaynakAlanlari } from '@/lib/kaynak/kaynak-izi';
+import { obfDenetle, taslakOnayAlanlari, OBF_ONAY_YOK, type ObfGovde } from '@/lib/odeme/obf';
 import { shopifyTaslakAc, TASLAK_ACILAMADI } from '@/lib/odeme/taslak-ac';
 import { girisimYaz, girisimFormAcildi, girisimYutuldu, sepetOzetiKur, kurus } from '@/lib/odeme/girisim';
 
@@ -44,7 +45,7 @@ export async function OPTIONS(req: NextRequest) {
   return new NextResponse(null, { status: 204, headers: cors(req.headers.get('origin')) });
 }
 
-interface PaytrInitBody {
+interface PaytrInitBody extends ObfGovde {
   /** #994887 trafik kaynağı {ilk, son} — temadan gelir, GÜVENİLMEZ; taslakKaynakAlanlari süzer */
   kaynak?: unknown;
   line_items: Array<{ variant_id: number; quantity: number; title?: string; price?: number }>;
@@ -109,8 +110,8 @@ async function createDraftOrder(b: PaytrInitBody): Promise<number | null> {
       billing_address: addr,
       ...(b.customer_id ? { customer: { id: b.customer_id } } : { email: b.email }),
       email: b.customer_email || b.email,
-      // #994887: trafik kaynağı → note_attributes + 'kaynak-<x>' etiketi
-      ...taslakKaynakAlanlari(b.kaynak, 'via-mood-storefront,paytr-pending'),
+      // #994887 trafik kaynağı + #996137 ÖBF onay kanıtı (tek yerde birleşir).
+      ...taslakOnayAlanlari(taslakKaynakAlanlari(b.kaynak, 'via-mood-storefront,paytr-pending'), b),
       note: `📍 ${b.first_name} ${b.last_name} · ${b.province}/${b.city}\n💳 PayTR\n${invoiceNote(b)}`,
       use_customer_default_address: false,
       // Seçilen kargo firması HER ZAMAN yazılır (ücretsiz kargoda price 0.00 ile de). Aksi halde
@@ -187,6 +188,15 @@ export async function POST(req: NextRequest) {
   if (!body.line_items?.length) missing.push('line_items');
   if (missing.length) {
     return NextResponse.json({ ok: false, error: 'missing_fields', missing }, { status: 422, headers });
+  }
+
+  // ⛔ #996137 — ÖBF onayı olmadan ödeme başlamaz (form açılışı taslak yaratıyor).
+  {
+    const obf = obfDenetle(body);
+    if (!obf.ok) {
+      console.warn('[paytr/initialize] ÖBF onayı yok — ödeme başlatılmadı', { sebep: obf.sebep });
+      return NextResponse.json({ ok: false, ...OBF_ONAY_YOK }, { status: 422, headers });
+    }
   }
 
   // İNDİRİM SUNUCUDA YENİDEN HESAPLANIR — istemciden gelen tutara GÜVENİLMEZ.

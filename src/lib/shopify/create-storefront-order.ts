@@ -19,10 +19,11 @@ import { normalizeTrPhone, shopifyErrorToTr } from './tr-format';
 import { orderConfirmationEmail } from '../email/templates';
 import { sendEmail } from '../email/sender';
 import { kaynakEtiketi, kaynakNitelikleri, kaynakSuz } from '../kaynak/kaynak-izi';
+import { obfNitelikleriGovdeden, type ObfGovde } from '../odeme/obf';
 
 export type StorefrontPaymentMethod = 'havale' | 'cod';
 
-export interface StorefrontOrderBody {
+export interface StorefrontOrderBody extends ObfGovde {
   line_items: Array<{ variant_id: number; quantity: number; sku?: string; price?: number; title?: string; product_type?: string }>;
   shipping_cost?: number; // TL
   shipping_courier?: string;
@@ -182,6 +183,9 @@ export async function createStorefrontOrder(
           ]
         : []),
       ...kaynakNitelikleri(kaynak),
+      // #996137: Ön Bilgilendirme Formu onayının kanıtı (zaman + sürüm + bağlantı).
+      // Onay yoksa HİÇ satır eklenmez — olmayan bir onay varmış gibi yazılmaz.
+      ...obfNitelikleriGovdeden(b),
     ],
     // Shopify makbuzu AÇIK: bildirim şablonlarının ANA içeriği Türkçeleştirildi (panelden) —
     // locale'den bağımsız herkese Türkçe gider. (Resend'e gerek kalmadı; anahtar yoksa
