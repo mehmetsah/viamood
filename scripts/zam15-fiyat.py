@@ -4,6 +4,9 @@
 # NEDEN: Yunus, mağazadaki bütün aktif ürünlerin bütün varyantlarında satış fiyatını
 # (price) %15 artırmak istiyor. Üstü çizili fiyat (compareAtPrice) DOLUYSA o da %15
 # artar; böylece indirim oranı olabildiğince korunur. BOŞ olan alan DOLDURULMAZ.
+# Üstü çizili fiyat yeni satış fiyatının ALTINDA kalıyorsa (girdide de öyleydi) üstü
+# çizili fiyat KALDIRILIR (null); fiyat yine zamlanır. Yedekte eski değer durur,
+# KIP=GERI onu geri yazar.
 #
 # KALIP: scripts/corap30-fiyat.py ile aynı (PR #49). Oradaki FİYAT KAPISI burada da
 # aynen var: canlı fiyat yedektekiyle birebir aynı değilse hiçbir şey yazılmaz.
@@ -39,6 +42,8 @@ NOTLAR = os.path.join(os.environ.get('YEDEK_YOLU') or r'C:\Projeler\viamood-notl
 YEDEK = os.path.join(NOTLAR, 'zam15-oncesi.json')
 YEDEK_CSV = os.path.join(NOTLAR, 'zam15-oncesi.csv')
 KURU_CSV = os.path.join(NOTLAR, 'zam15-kuru.csv')
+SKU_CSV = os.path.join(NOTLAR, 'fiyat-raporu-sku.csv')
+SKU_CANLI_CSV = os.path.join(NOTLAR, 'fiyat-raporu-sku-canli.csv')
 KANIT = os.path.join(NOTLAR, 'zam15-basim-kaniti.md')
 
 KIP = os.environ.get('KIP', '').upper()
@@ -283,8 +288,12 @@ def kayit_uret(sira, canli):
                 continue
             yk = yeni_kurus(ek)
             yc = yeni_kurus(ec) if ec else None
+            # Üstü çizili fiyat yeni satış fiyatının altında/eşit kalıyorsa (girdide de
+            # öyleydi: c@ <= price) üstü çizili fiyat KALDIRILIR (null). price yine artar.
+            c_kaldir = bool(yc is not None and yc <= yk)
+            if c_kaldir:
+                yc = None
             eo, yo = oran(ek, ec), (oran(yk, yc) if yc else None)
-            yazilmaz = bool(yc is not None and yc <= yk)
             sapma = bool(eo is not None and yo is not None
                          and abs(yo - eo) > SAPMA_SINIRI)
             kayit.append({
@@ -295,7 +304,7 @@ def kayit_uret(sira, canli):
                 'yeni_fiyat': tl(yk), 'yeni_compare_at': tl(yc),
                 'eski_oran': None if eo is None else str(eo),
                 'yeni_oran': None if yo is None else str(yo),
-                'sapma': sapma, 'yazilmaz': yazilmaz,
+                'sapma': sapma, 'c_kaldir': c_kaldir,
                 'zam_yuzde': str((Decimal(yk - ek) * 100 / Decimal(ek)).quantize(Decimal('0.01'))),
             })
     return kayit, atlanan
@@ -303,7 +312,7 @@ def kayit_uret(sira, canli):
 
 CSV_BASLIK = ['#', 'urun_id', 'handle', 'urun', 'varyant', 'sku', 'eski_fiyat', 'yeni_fiyat',
               'eski_compare_at', 'yeni_compare_at', 'eski_oran_%', 'yeni_oran_%',
-              'zam_%', 'oran_sapmasi_2puan_ustu', 'YAZILMAZ']
+              'zam_%', 'oran_sapmasi_2puan_ustu', 'USTU_CIZILI_KALDIRILDI']
 
 
 def csv_yaz(yol, kayit):
@@ -319,8 +328,72 @@ def csv_yaz(yol, kayit):
                 (k['eski_oran'] or '').replace('.', ','),
                 (k['yeni_oran'] or '').replace('.', ','),
                 (k['zam_yuzde'] or '').replace('.', ','),
-                'EVET' if k['sapma'] else '', 'EVET' if k['yazilmaz'] else '',
+                'EVET' if k['sapma'] else '', 'EVET' if k['c_kaldir'] else '',
             ])
+
+
+# ---------------------------- SKU bazlı fiyat raporu ----------------------------
+SKU_BASLIK = ['SKU', 'Ürün adı', 'Varyant', 'Eski fiyat', 'Yeni fiyat',
+              'Eski üstü çizili', 'Yeni üstü çizili', 'Zam %', 'Not']
+SKU_YOK = '(SKU yok)'
+C_KALDIR_NOT = 'üstü çizili kaldırıldı (eski c@ fiyattan düşüktü)'
+
+
+def sku_notu(k, yeni_f, yeni_c):
+    notlar = []
+    if k['c_kaldir']:
+        notlar.append(C_KALDIR_NOT)
+    zam = (Decimal(yeni_f - kurus(k['eski_fiyat'])) * 100
+           / Decimal(kurus(k['eski_fiyat']))).quantize(Decimal('0.01'))
+    if zam > 20:
+        notlar.append('yuvarlama nedeniyle %%%s' % str(zam).replace('.', ','))
+    return ' · '.join(notlar), zam
+
+
+def sku_rapor(yol, kayit, canli_v=None, baslik_eki=''):
+    """683 varyantın tamamı için tek dosya. canli_v verilirse 'yeni' sütunları
+    CANLIDAN GERİ OKUNAN gerçek değerlerdir."""
+    os.makedirs(NOTLAR, exist_ok=True)
+    sku_yok = 0
+    uyusmaz = 0
+    with open(yol, 'w', encoding='utf-8-sig', newline='') as f:
+        w = csv.writer(f, delimiter=';')
+        w.writerow(SKU_BASLIK)
+        for k in kayit:
+            if canli_v is None:
+                yf, yc = kurus(k['yeni_fiyat']), kurus(k['yeni_compare_at'])
+            else:
+                v = canli_v.get(k['varyant_id'])
+                if v is None:
+                    yf, yc = None, None
+                else:
+                    yf, yc = kurus(v['fiyat']), kurus(v['compare_at'])
+                if (yf, yc) != (kurus(k['yeni_fiyat']), kurus(k['yeni_compare_at'])):
+                    uyusmaz += 1
+            sku = k['sku'] or SKU_YOK
+            if not k['sku']:
+                sku_yok += 1
+            notu, _ = sku_notu(k, yf if yf else kurus(k['eski_fiyat']), yc)
+            if canli_v is not None and yf is None:
+                notu = ('canlida bulunamadi · ' + notu).strip(' ·')
+            zam = '' if not yf else str((Decimal(yf - kurus(k['eski_fiyat'])) * 100
+                                        / Decimal(kurus(k['eski_fiyat']))).quantize(Decimal('0.01')))
+            w.writerow([sku, k['baslik'], k['varyant'],
+                        tl_vir(kurus(k['eski_fiyat'])), tl_vir(yf),
+                        tl_vir(kurus(k['eski_compare_at'])), tl_vir(yc),
+                        zam.replace('.', ','), notu])
+        w.writerow([])
+        w.writerow(['TOPLAM VARYANT', len(kayit)])
+        w.writerow(['SKU YOK olan varyant', sku_yok])
+        w.writerow(['üstü çizili kaldırılan varyant', sum(1 for k in kayit if k['c_kaldir'])])
+        w.writerow(['zammı %20 aşan varyant',
+                    sum(1 for k in kayit if Decimal(k['zam_yuzde']) > 20)])
+        if canli_v is not None:
+            w.writerow(['beklenenle uyusmayan varyant', uyusmaz])
+    print('SKU RAPORU%s: %s  (SKU yok: %d%s)'
+          % (baslik_eki, yol, sku_yok,
+             '' if canli_v is None else ', uyusmayan: %d' % uyusmaz))
+    return sku_yok, uyusmaz
 
 
 # ---------------------------- yedek ----------------------------
@@ -343,7 +416,8 @@ def yedek_yaz():
                    'urun': len(kapsam), 'varyant': len(kayit),
                    'compare_at_dolu': sum(1 for k in kayit if k['eski_compare_at']),
                    'compare_at_bos': sum(1 for k in kayit if not k['eski_compare_at']),
-                   'yazilmaz': sum(1 for k in kayit if k['yazilmaz']),
+                   'ustu_cizili_kaldirilan': sum(1 for k in kayit if k['c_kaldir']),
+                   'zam_20_ustu': sum(1 for k in kayit if Decimal(k['zam_yuzde']) > 20),
                    'oran_sapmasi': sum(1 for k in kayit if k['sapma'])},
         'kapsam_disi': atlanan,
         'otomatik_indirimler': ind,
@@ -357,12 +431,15 @@ def yedek_yaz():
         json.dump(govde, f, ensure_ascii=False, indent=1)
         f.write('\n')
     csv_yaz(YEDEK_CSV, kayit)
+    sku_rapor(SKU_CSV, kayit)
 
     print('YEDEK YAZILDI :', YEDEK)
     print('                ', YEDEK_CSV)
     print('kapsam        : %d urun / %d varyant' % (len(kapsam), len(kayit)))
     print('compare_at    : %d dolu / %d bos' % (govde['kapsam']['compare_at_dolu'],
                                                 govde['kapsam']['compare_at_bos']))
+    print('c@ kaldirilan : %d · zam %%20 ustu: %d'
+          % (govde['kapsam']['ustu_cizili_kaldirilan'], govde['kapsam']['zam_20_ustu']))
     print('kapsam disi   :', len(atlanan) or 'yok')
     for a in atlanan[:10]:
         print('   -', a)
@@ -423,28 +500,29 @@ def kapilar(govde, canli):
         if yeni_kurus(ek) != yk:
             hesap.append('%s: dosya %s != kural %s' % (ad, k['yeni_fiyat'], tl(yeni_kurus(ek))))
         if ec:
-            if yc != yeni_kurus(ec):
+            beklenen_c = None if k['c_kaldir'] else yeni_kurus(ec)
+            if yc != beklenen_c:
                 hesap.append('%s: c@ dosya %s != kural %s'
-                             % (ad, k['yeni_compare_at'], tl(yeni_kurus(ec))))
+                             % (ad, k['yeni_compare_at'], tl(beklenen_c) or 'BOS'))
+            if k['c_kaldir'] and yeni_kurus(ec) > yk:
+                hesap.append('%s: c@ kaldirilmis ama yeni c@ (%s) fiyattan (%s) buyuk'
+                             % (ad, tl(yeni_kurus(ec)), k['yeni_fiyat']))
         elif yc is not None:
             hesap.append('%s: compare_at BOS ama dosyada yeni c@ var (%s)'
                          % (ad, k['yeni_compare_at']))
-        # 5 — sınırlar: artmış, tam onluk; dolu c@ yeni fiyattan büyük (değilse yazilmaz)
+        elif k['c_kaldir']:
+            hesap.append('%s: compare_at BOS ama c@ kaldirma isareti var' % ad)
+        # 5 — sınırlar: fiyat artmış ve tam onluk; yazılacak c@ her zaman fiyattan büyük
         if not (yk > ek > 0) or yk % ADIM != 0:
             sinir.append('%s: fiyat %s' % (ad, k['yeni_fiyat']))
         if yc is not None:
             if yc % ADIM != 0:
                 sinir.append('%s: c@ tam onluk degil %s' % (ad, k['yeni_compare_at']))
-            if k['yazilmaz']:
-                # Bu varyant mutasyona GİRMEZ (yeni c@ <= yeni fiyat). Tek beklenti:
-                # işaret yerinde olsun — c@ > fiyat şartı aranmaz.
-                if yc > yk:
-                    sinir.append('%s: yazilmaz isaretli ama c@ (%s) > fiyat (%s)'
-                                 % (ad, k['yeni_compare_at'], k['yeni_fiyat']))
-            else:
-                if yc <= yk:
-                    sinir.append('%s: c@ (%s) <= fiyat (%s) ama yazilmaz isareti yok'
-                                 % (ad, k['yeni_compare_at'], k['yeni_fiyat']))
+            if yc <= yk:
+                sinir.append('%s: yazilacak c@ (%s) <= fiyat (%s) — kaldirilmaliydi'
+                             % (ad, k['yeni_compare_at'], k['yeni_fiyat']))
+        elif k['c_kaldir'] and not ec:
+            sinir.append('%s: c@ kaldirma isareti ama eskiden de bostu' % ad)
 
     # 6 — ürünler hâlâ ACTIVE ve hediye kartı değil
     durum = ['%s: %s' % (p['baslik'][:34], p['durum'])
@@ -482,16 +560,17 @@ M_YAZ = ('mutation($productId:ID!,$variants:[ProductVariantsBulkInput!]!){'
 
 
 def giris_uret(ks, geri):
-    """Mutasyon gövdesi. compare_at BOŞSA alan hiç konmaz; yazilmaz varyant girmez."""
+    """Mutasyon gövdesi.
+    · compare_at eskiden BOŞSA alan hiç konmaz (boş alan doldurulmaz).
+    · c_kaldir varyantında compareAtPrice = null gönderilir (üstü çizili kaldırılır);
+      price yine zamlanır. GERİ alırken eski compare_at geri yazılır."""
     out, bekle = [], {}
     for k in ks:
-        if k['yazilmaz']:
-            continue
         f = k['eski_fiyat'] if geri else k['yeni_fiyat']
         c = k['eski_compare_at'] if geri else k['yeni_compare_at']
         g = {'id': 'gid://shopify/ProductVariant/%s' % k['varyant_id'], 'price': f}
-        if k['eski_compare_at']:          # alan yalnız DOLU olanlarda gönderilir
-            g['compareAtPrice'] = c
+        if k['eski_compare_at']:          # alan yalnız eskiden DOLU olanlarda gönderilir
+            g['compareAtPrice'] = c       # c None ise üstü çizili KALDIRILIR
         out.append(g)
         bekle[k['varyant_id']] = (kurus(f), kurus(c))
     return out, bekle
@@ -527,18 +606,14 @@ def yaz_veya_geri(govde, geri):
     if geri:
         sira = list(reversed(sira))
 
-    yazilan_urun = yazilan_var = atlanan_var = 0
+    yazilan_urun = yazilan_var = c_kaldirilan = 0
     hatali, satir = [], []
     for n, u in enumerate(sira, 1):
         ks = kayit[u]
         giris, bekle = giris_uret(ks, geri)
-        atlanan_var += sum(1 for k in ks if k['yazilmaz'])
-        if not giris:
-            print('%4d/%d  %-40s  ATLANDI (tum varyantlar yazilmaz)'
-                  % (n, len(sira), ks[0]['baslik'][:40]))
-            satir.append('| %d | %s | `%s` | — | 0 | ATLANDI |' % (n, ks[0]['baslik'], u))
-            continue
-        ilk = next(k for k in ks if not k['yazilmaz'])
+        if not geri:
+            c_kaldirilan += sum(1 for k in ks if k['c_kaldir'])
+        ilk = ks[0]
         nereden = ilk['yeni_fiyat'] if geri else ilk['eski_fiyat']
         nereye = ilk['eski_fiyat'] if geri else ilk['yeni_fiyat']
         try:
@@ -568,8 +643,8 @@ def yaz_veya_geri(govde, geri):
     bas = ['# %15 zam — ' + ('GERİ ALMA' if geri else 'BASIM') + ' kanıtı', '',
            'Zaman: %s · Yuvarlama: ZAM15 (×1,15 → sonraki onluk)'
            % time.strftime('%Y-%m-%d %H:%M:%S'), '',
-           'Yazılan ürün: **%d/%d** · yazılan varyant: **%d** · atlanan (yazılmaz) varyant: **%d** '
-           '· hatalı ürün: **%d**' % (yazilan_urun, len(sira), yazilan_var, atlanan_var,
+           'Yazılan ürün: **%d/%d** · yazılan varyant: **%d** · üstü çizili kaldırılan: **%d** '
+           '· hatalı ürün: **%d**' % (yazilan_urun, len(sira), yazilan_var, c_kaldirilan,
                                       len(hatali)), '',
            'Geri alma: `%s`' % govde['geri_alma'], '',
            '| # | Ürün | Ürün id | Fiyat | Varyant | GET-back |',
@@ -585,8 +660,8 @@ def yaz_veya_geri(govde, geri):
         else:
             f.write('\n')
     print()
-    print('OZET: yazilan urun %d/%d · yazilan varyant %d · atlanan varyant %d · hatali urun %d'
-          % (yazilan_urun, len(sira), yazilan_var, atlanan_var, len(hatali)))
+    print('OZET: yazilan urun %d/%d · yazilan varyant %d · c@ kaldirilan %d · hatali urun %d'
+          % (yazilan_urun, len(sira), yazilan_var, c_kaldirilan, len(hatali)))
     for u, b, e in hatali:
         print('  !!! HATALI', u, b[:40], e[:120])
     print('Kanit:', KANIT)
@@ -601,33 +676,29 @@ def dogrula(govde, canli):
     for p in canli.values():
         for v in p['varyantlar']:
             canli_v[v['varyant_id']] = v
-    kotu, yazilmaz_ok = [], 0
+    kotu, c_kaldir_ok = [], 0
     for k in govde['varyantlar']:
         v = canli_v.get(k['varyant_id'])
         ad = '%s / %s' % (k['baslik'][:34], k['varyant'])
         if v is None:
             kotu.append('%s: varyant YOK' % ad)
             continue
-        if k['yazilmaz']:
-            # bu varyant hiç yazılmadı: ESKİ değerlerde kalmalı
-            if kurus(v['fiyat']) != kurus(k['eski_fiyat']) or \
-               kurus(v['compare_at']) != kurus(k['eski_compare_at']):
-                kotu.append('%s: YAZILMAZ varyant degismis (%s / %s)'
-                            % (ad, v['fiyat'], v['compare_at']))
-            else:
-                yazilmaz_ok += 1
-            continue
         if kurus(v['fiyat']) != kurus(k['yeni_fiyat']):
             kotu.append('%s: price %s != %s' % (ad, v['fiyat'], k['yeni_fiyat']))
         if kurus(v['compare_at']) != kurus(k['yeni_compare_at']):
-            kotu.append('%s: compareAt %s != %s' % (ad, v['compare_at'], k['yeni_compare_at']))
+            kotu.append('%s: compareAt %s != %s'
+                        % (ad, v['compare_at'], k['yeni_compare_at'] or 'BOS'))
+        elif k['c_kaldir']:
+            c_kaldir_ok += 1
+    # Canlıdan GERİ OKUNAN gerçek değerlerle SKU raporu
+    sku_rapor(SKU_CANLI_CSV, govde['varyantlar'], canli_v=canli_v, baslik_eki=' (CANLI)')
     print()
     print('BAGIMSIZ DOGRULAMA (taze GET)')
-    print('  okunan varyant      :', len(canli_v))
-    print('  yedekteki varyant   :', len(govde['varyantlar']))
-    print('  yazilmaz & korundu  : %d/%d' % (yazilmaz_ok,
-                                             sum(1 for k in govde['varyantlar'] if k['yazilmaz'])))
-    print('  uyusmayan           :', len(kotu))
+    print('  okunan varyant        :', len(canli_v))
+    print('  yedekteki varyant     :', len(govde['varyantlar']))
+    print('  c@ kaldirildi & dogru : %d/%d'
+          % (c_kaldir_ok, sum(1 for k in govde['varyantlar'] if k['c_kaldir'])))
+    print('  uyusmayan             :', len(kotu))
     for x in kotu[:12]:
         print('   !!!', x)
     print()
@@ -637,23 +708,22 @@ def dogrula(govde, canli):
 
 # ---------------------------- özet ----------------------------
 def ozet(kayil):
-    yazilacak = [k for k in kayil if not k['yazilmaz']]
-    t_e = sum(kurus(k['eski_fiyat']) for k in yazilacak)
-    t_y = sum(kurus(k['yeni_fiyat']) for k in yazilacak)
-    zamlar = [Decimal(k['zam_yuzde']) for k in yazilacak]
+    t_e = sum(kurus(k['eski_fiyat']) for k in kayil)
+    t_y = sum(kurus(k['yeni_fiyat']) for k in kayil)
+    zamlar = [Decimal(k['zam_yuzde']) for k in kayil]
+    c_kaldir = [k for k in kayil if k['c_kaldir']]
     print()
-    print('KAPSAM : %d urun / %d varyant  (yazilacak %d · yazilmaz %d)'
-          % (len(set(k['urun_id'] for k in kayil)), len(kayil), len(yazilacak),
-             len(kayil) - len(yazilacak)))
-    print('c@     : %d dolu / %d bos (bos olan alan DOLDURULMAZ)'
+    print('KAPSAM : %d urun / %d varyant  (hepsinin fiyati yazilacak)'
+          % (len(set(k['urun_id'] for k in kayil)), len(kayil)))
+    print('c@     : %d dolu / %d bos (bos olan alan DOLDURULMAZ) · kaldirilacak %d'
           % (sum(1 for k in kayil if k['eski_compare_at']),
-             sum(1 for k in kayil if not k['eski_compare_at'])))
+             sum(1 for k in kayil if not k['eski_compare_at']), len(c_kaldir)))
     print('TOPLAM : %s -> %s  (gerceklesen zam %%%.3f)'
           % (tl(t_e), tl(t_y), 100.0 * (t_y - t_e) / t_e))
     print('VARYANT BASINA: min %%%s · ortalama %%%s · maks %%%s'
           % (min(zamlar), (sum(zamlar) / len(zamlar)).quantize(Decimal('0.01')), max(zamlar)))
     sapan = [k for k in kayil if k['sapma']]
-    yazilmaz = [k for k in kayil if k['yazilmaz']]
+    asan = [k for k in kayil if Decimal(k['zam_yuzde']) > 20]
     print()
     print('ORAN FARKI 2 PUANI ASAN VARYANT: %d' % len(sapan))
     for k in sapan[:30]:
@@ -661,11 +731,17 @@ def ozet(kayil):
               % (k['baslik'][:40], k['varyant'][:14], k['eski_oran'], k['yeni_oran'],
                  k['eski_fiyat'], k['yeni_fiyat'], k['eski_compare_at'], k['yeni_compare_at']))
     print()
-    print('YAZILMAYACAK VARYANT (yeni c@ <= yeni fiyat): %d' % len(yazilmaz))
-    for k in yazilmaz:
-        print('   %-40s %-14s fiyat %s->%s · c@ %s->%s'
-              % (k['baslik'][:40], k['varyant'][:14], k['eski_fiyat'], k['yeni_fiyat'],
-                 k['eski_compare_at'], k['yeni_compare_at']))
+    print('ZAMMI %%20\'YI ASAN VARYANT: %d' % len(asan))
+    for k in sorted(asan, key=lambda x: Decimal(x['zam_yuzde']), reverse=True):
+        print('   %%%-6s %-44s %-14s %s -> %s  (sku %s)'
+              % (k['zam_yuzde'], k['baslik'][:44], k['varyant'][:14],
+                 k['eski_fiyat'], k['yeni_fiyat'], k['sku'] or SKU_YOK))
+    print()
+    print('USTU CIZILI KALDIRILAN VARYANT (yeni c@ <= yeni fiyat): %d' % len(c_kaldir))
+    for k in c_kaldir:
+        print('   %-44s %-14s fiyat %s->%s · c@ %s-> (bos)  (sku %s)'
+              % (k['baslik'][:44], k['varyant'][:14], k['eski_fiyat'], k['yeni_fiyat'],
+                 k['eski_compare_at'], k['sku'] or SKU_YOK))
 
 
 # ---------------------------- akış ----------------------------
@@ -707,20 +783,24 @@ def main():
 
     ozet(govde['varyantlar'])
     csv_yaz(KURU_CSV, govde['varyantlar'])
+    sku_rapor(SKU_CSV, govde['varyantlar'])
     print()
     print('CSV   :', KURU_CSV)
 
     if kuru:
         print()
-        print('KURU: HICBIR SEY YAZILMADI. %d varyant yazilacakti.'
-              % sum(1 for k in govde['varyantlar'] if not k['yazilmaz']))
+        print('KURU: HICBIR SEY YAZILMADI. %d varyantin fiyati yazilacakti.'
+              % len(govde['varyantlar']))
         print('Yazmak icin: python scripts/zam15-calistir.py KIP=YAZ CANLI_ONAY=%s --yaz' % ONAY)
         return
 
     print()
-    print('YAZILIYOR — %d urun, %d varyant'
-          % (len(govde['urunler']), sum(1 for k in govde['varyantlar'] if not k['yazilmaz'])))
-    sys.exit(1 if yaz_veya_geri(govde, geri=False) else 0)
+    print('YAZILIYOR — %d urun, %d varyant' % (len(govde['urunler']), len(govde['varyantlar'])))
+    kod = yaz_veya_geri(govde, geri=False)
+    print()
+    print('Sonraki adim: python scripts/zam15-calistir.py KIP=DOGRULA'
+          '   (bagimsiz taze GET + %s)' % os.path.basename(SKU_CANLI_CSV))
+    sys.exit(1 if kod else 0)
 
 
 if __name__ == '__main__':
